@@ -567,6 +567,7 @@ public sealed class MainForm : Form
         SaveSettingsFromControls();
 
         var sw = Stopwatch.StartNew();
+        Rectangle capturedBounds = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1920, 1080);
 
         try
         {
@@ -575,13 +576,14 @@ public sealed class MainForm : Form
             await Task.Delay(35);
 
             using var capture = ScreenCaptureService.CaptureActiveMonitor();
+            capturedBounds = capture.MonitorBounds;
             _overlayForm.ShowStatusBanner(capture.MonitorBounds, "화면 글자 인식 및 번역 중...");
             SetStatus("화면 캡처 완료 — OCR 인식 중...");
 
             var blocks = await _ocrService.RecognizeBlocksAsync(capture.Image, _settings.SourceLanguageTag);
             if (blocks.Count == 0)
             {
-                _overlayForm.ShowStatusBanner(capture.MonitorBounds, "번역할 외국어 텍스트를 찾지 못했습니다. (Alt+C 숨기기)");
+                _overlayForm.ShowStatusBanner(capture.MonitorBounds, "번역할 외국어 텍스트를 찾지 못했습니다. (Alt+T 숨기기)", isError: false, autoHideSeconds: 4);
                 SetStatus("인식된 외국어 텍스트가 없습니다. OCR 언어 설정을 확인해 주세요.");
                 return;
             }
@@ -609,7 +611,7 @@ public sealed class MainForm : Form
         }
         catch (Exception ex)
         {
-            _overlayForm.HideOverlay();
+            _overlayForm.ShowStatusBanner(capturedBounds, $"번역 실패: {ex.Message}", isError: true, autoHideSeconds: 6);
             SetStatus($"오류: {ex.Message}", isError: true);
         }
         finally

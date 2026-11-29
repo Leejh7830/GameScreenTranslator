@@ -52,7 +52,7 @@ public sealed class TranslationOverlayForm : Form
         }
     }
 
-    public void ShowStatusBanner(Rectangle monitorBounds, string message)
+    public void ShowStatusBanner(Rectangle monitorBounds, string message, bool isError = false, int autoHideSeconds = 0)
     {
         _autoHideTimer.Stop();
         Bounds = monitorBounds;
@@ -63,10 +63,16 @@ public sealed class TranslationOverlayForm : Form
         using (var g = Graphics.FromImage(canvas))
         {
             ConfigureGraphics(g);
-            DrawTopBanner(g, monitorBounds.Width, message);
+            DrawTopBanner(g, monitorBounds.Width, message, isError);
         }
 
         ApplyLayeredBitmap(canvas, monitorBounds);
+
+        if (autoHideSeconds > 0)
+        {
+            _autoHideTimer.Interval = autoHideSeconds * 1000;
+            _autoHideTimer.Start();
+        }
     }
 
     public void ShowTranslations(
@@ -223,21 +229,27 @@ public sealed class TranslationOverlayForm : Form
         }
     }
 
-    private static void DrawTopBanner(Graphics g, int screenWidth, string text)
+    private static void DrawTopBanner(Graphics g, int screenWidth, string text, bool isError = false)
     {
         using var font = new Font("Malgun Gothic", 14f, FontStyle.Bold, GraphicsUnit.Pixel);
         var measured = g.MeasureString(text, font);
 
-        var w = (int)Math.Ceiling(measured.Width) + 32;
+        var w = Math.Min(screenWidth - 24, (int)Math.Ceiling(measured.Width) + 32);
         var h = (int)Math.Ceiling(measured.Height) + 14;
         var x = Math.Max(12, (screenWidth - w) / 2);
         var y = 16;
 
         var rect = new Rectangle(x, y, w, h);
         using var path = CreateRoundedRect(rect, h / 2);
-        using var bgBrush = new SolidBrush(Color.FromArgb(225, 22, 26, 38));
-        using var borderPen = new Pen(Color.FromArgb(230, 88, 166, 255), 1.4f);
-        using var textBrush = new SolidBrush(Color.FromArgb(255, 235, 245, 255));
+        using var bgBrush = new SolidBrush(isError
+            ? Color.FromArgb(240, 72, 22, 26)
+            : Color.FromArgb(235, 22, 26, 38));
+        using var borderPen = new Pen(isError
+            ? Color.FromArgb(245, 255, 110, 110)
+            : Color.FromArgb(230, 88, 166, 255), 1.4f);
+        using var textBrush = new SolidBrush(isError
+            ? Color.FromArgb(255, 255, 230, 230)
+            : Color.FromArgb(255, 235, 245, 255));
         using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
 
         g.FillPath(bgBrush, path);
