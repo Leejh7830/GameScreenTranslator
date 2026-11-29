@@ -102,35 +102,46 @@ public sealed class MainForm : Form
     private void InitializeUi()
     {
         Text = "GameScreenTranslator — 스팀 게임 전체화면 번역기";
-        Size = new Size(560, 620);
-        MinimumSize = new Size(520, 580);
+        Size = new Size(760, 760);
+        MinimumSize = new Size(680, 680);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(24, 26, 33);
         ForeColor = Color.FromArgb(238, 242, 248);
-        Font = new Font("Malgun Gothic", 9.5f);
+        Font = new Font("Malgun Gothic", 10f);
 
         var root = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            Padding = new Padding(16),
+            Padding = new Padding(22, 18, 22, 18),
             ColumnCount = 2,
             RowCount = 11,
             AutoScroll = true
         };
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 145));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 180));
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));  // 0: 헤더
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));  // 1: 엔진
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));  // 2: DeepL
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));  // 3: Gemini Key
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));  // 4: Gemini Model
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));  // 5: OCR 언어
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 52));  // 6: 투명도
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));  // 7: 배율/자동숨김
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));  // 8: 용어집 (남는 공간 확장)
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));  // 9: 액션 버튼
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));  // 10: 상태바
 
         // 0: 헤더
         var header = new Label
         {
             Text = "단축키:  Alt + T (화면 전체 번역)   |   Alt + C (오버레이 숨기기)",
             Dock = DockStyle.Fill,
-            Height = 34,
             TextAlign = ContentAlignment.MiddleCenter,
             BackColor = Color.FromArgb(35, 44, 66),
             ForeColor = Color.FromArgb(148, 200, 255),
-            Font = new Font("Malgun Gothic", 9.5f, FontStyle.Bold),
-            Margin = new Padding(0, 0, 0, 12)
+            Font = new Font("Malgun Gothic", 10.5f, FontStyle.Bold),
+            Margin = new Padding(0, 0, 0, 10)
         };
         root.Controls.Add(header, 0, 0);
         root.SetColumnSpan(header, 2);
@@ -194,8 +205,8 @@ public sealed class MainForm : Form
         // 6: 배경 불투명도
         root.Controls.Add(MakeLabel("오버레이 배경 진하기"), 0, 6);
         var opacityPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
-        _trkOpacity = new TrackBar { Minimum = 110, Maximum = 245, TickFrequency = 15, Width = 260 };
-        _lblOpacityVal = new Label { AutoSize = true, Margin = new Padding(6, 6, 0, 0) };
+        _trkOpacity = new TrackBar { Minimum = 110, Maximum = 245, TickFrequency = 15, Width = 360 };
+        _lblOpacityVal = new Label { AutoSize = true, Margin = new Padding(8, 8, 0, 0) };
         _trkOpacity.ValueChanged += (_, _) =>
         {
             _lblOpacityVal.Text = $"{(int)(_trkOpacity.Value / 255.0 * 100)}%";
@@ -215,7 +226,7 @@ public sealed class MainForm : Form
             Minimum = 0.70m,
             Maximum = 1.60m,
             Value = 1.00m,
-            Width = 75,
+            Width = 85,
             BackColor = Color.FromArgb(36, 39, 49),
             ForeColor = Color.White
         };
@@ -225,14 +236,14 @@ public sealed class MainForm : Form
         {
             Text = "자동 숨김(초, 0=수동):",
             AutoSize = true,
-            Margin = new Padding(14, 5, 4, 0)
+            Margin = new Padding(18, 6, 6, 0)
         };
         _numAutoHide = new NumericUpDown
         {
             Minimum = 0,
             Maximum = 60,
             Value = 0,
-            Width = 65,
+            Width = 75,
             BackColor = Color.FromArgb(36, 39, 49),
             ForeColor = Color.White
         };
@@ -249,10 +260,10 @@ public sealed class MainForm : Form
         {
             Dock = DockStyle.Fill,
             Multiline = true,
-            Height = 96,
             ScrollBars = ScrollBars.Vertical,
             BackColor = Color.FromArgb(36, 39, 49),
             ForeColor = Color.White,
+            Margin = new Padding(0, 4, 0, 6),
             PlaceholderText = "예시:\nBonfire=화톳불\nEstus Flask=에스트 병"
         };
         _txtGlossary.Leave += (_, _) => SaveSettingsFromControls();
@@ -263,18 +274,18 @@ public sealed class MainForm : Form
         {
             Dock = DockStyle.Fill,
             FlowDirection = FlowDirection.LeftToRight,
-            Height = 44,
-            Margin = new Padding(0, 10, 0, 6)
+            Margin = new Padding(0, 8, 0, 4)
         };
         _btnTranslateNow = new Button
         {
             Text = "지금 화면 번역 (Alt+T)",
-            Width = 175,
-            Height = 36,
+            Width = 210,
+            Height = 40,
             FlatStyle = FlatStyle.Flat,
             BackColor = Color.FromArgb(47, 118, 232),
             ForeColor = Color.White,
-            Font = new Font("Malgun Gothic", 9.5f, FontStyle.Bold)
+            Font = new Font("Malgun Gothic", 10f, FontStyle.Bold),
+            Margin = new Padding(0, 0, 10, 0)
         };
         _btnTranslateNow.FlatAppearance.BorderSize = 0;
         _btnTranslateNow.Click += async (_, _) => await TranslateActiveScreenAsync();
@@ -282,11 +293,12 @@ public sealed class MainForm : Form
         _btnHideOverlay = new Button
         {
             Text = "오버레이 숨기기 (Alt+C)",
-            Width = 165,
-            Height = 36,
+            Width = 200,
+            Height = 40,
             FlatStyle = FlatStyle.Flat,
             BackColor = Color.FromArgb(56, 61, 76),
-            ForeColor = Color.White
+            ForeColor = Color.White,
+            Margin = new Padding(0, 0, 10, 0)
         };
         _btnHideOverlay.FlatAppearance.BorderSize = 0;
         _btnHideOverlay.Click += (_, _) =>
@@ -298,8 +310,8 @@ public sealed class MainForm : Form
         var btnClearCache = new Button
         {
             Text = "캐시 비우기",
-            Width = 100,
-            Height = 36,
+            Width = 120,
+            Height = 40,
             FlatStyle = FlatStyle.Flat,
             BackColor = Color.FromArgb(46, 50, 62),
             ForeColor = Color.Gainsboro
