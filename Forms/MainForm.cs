@@ -52,6 +52,7 @@ public sealed class MainForm : Form
     private NumericUpDown _numFontScale = null!;
     private NumericUpDown _numAutoHide = null!;
     private ComboBox _cboFontFamily = null!;
+    private Label _lblFontPreview = null!;
     private ModernToggle _tglAutoColor = null!;
     private ModernToggle _tglAutoHideBanner = null!;
     private TextBox _txtGlossary = null!;
@@ -584,10 +585,42 @@ public sealed class MainForm : Form
         gridStyle.Controls.Add(sliderRow, 1, 0);
 
         gridStyle.Controls.Add(MakeFieldLabel("한글 폰트", "게임 분위기에 맞는 서체 선택"), 0, 1);
+        var fontRow = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            ColumnCount = 2,
+            RowCount = 1,
+            Margin = new Padding(0, S(6), 0, S(4))
+        };
+        fontRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 46));
+        fontRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 54));
+
         _cboFontFamily = MakeDarkCombo();
+        _cboFontFamily.Margin = new Padding(0, S(2), S(10), S(2));
         _cboFontFamily.Items.AddRange(new object[] { "Malgun Gothic", "Batang", "Gungsuh", "Gulim", "Dotum" });
-        _cboFontFamily.SelectedIndexChanged += (_, _) => SaveSettingsFromControls();
-        gridStyle.Controls.Add(_cboFontFamily, 1, 1);
+        _cboFontFamily.SelectedIndexChanged += (_, _) =>
+        {
+            UpdateFontPreview();
+            SaveSettingsFromControls();
+        };
+
+        _lblFontPreview = new Label
+        {
+            Text = "퀘스트: 왕의 그림자",
+            Dock = DockStyle.Fill,
+            Height = S(30),
+            TextAlign = ContentAlignment.MiddleCenter,
+            BackColor = Theme.InputBg,
+            ForeColor = Theme.TextPrimary,
+            BorderStyle = BorderStyle.FixedSingle,
+            Margin = new Padding(0, S(2), 0, S(2)),
+            AutoEllipsis = true
+        };
+
+        fontRow.Controls.Add(_cboFontFamily, 0, 0);
+        fontRow.Controls.Add(_lblFontPreview, 1, 0);
+        gridStyle.Controls.Add(fontRow, 1, 1);
 
         gridStyle.Controls.Add(MakeFieldLabel("글자 배율 / 자동숨김", "자동숨김 0초 = Alt+T 수동 토글"), 0, 2);
         var numRow = new FlowLayoutPanel
@@ -965,6 +998,7 @@ public sealed class MainForm : Form
 
             var fontIdx = _cboFontFamily.Items.IndexOf(_settings.OverlayFontFamily);
             _cboFontFamily.SelectedIndex = fontIdx >= 0 ? fontIdx : 0;
+            UpdateFontPreview();
             _tglAutoColor.Checked = _settings.AutoMatchColors;
             RefreshGlossaryDropdown(_settings.SelectedGlossaryFile);
             _txtGlossary.Text = _settings.GlossaryText;
@@ -1005,6 +1039,26 @@ public sealed class MainForm : Form
         _settings.GlossaryText = _txtGlossary.Text;
 
         SettingsService.Save(_settings);
+    }
+
+    private void UpdateFontPreview()
+    {
+        if (_lblFontPreview is null)
+            return;
+
+        var family = _cboFontFamily.SelectedItem?.ToString() ?? "Malgun Gothic";
+        var oldFont = _lblFontPreview.Font;
+        try
+        {
+            _lblFontPreview.Font = new Font(family, 10f, FontStyle.Bold);
+        }
+        catch
+        {
+            _lblFontPreview.Font = new Font("Malgun Gothic", 10f, FontStyle.Bold);
+        }
+
+        if (oldFont is not null && !ReferenceEquals(oldFont, Font))
+            oldFont.Dispose();
     }
 
     private void UpdateApiFieldStates()
