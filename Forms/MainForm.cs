@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Drawing;
+using GameScreenTranslator.Controls;
 using GameScreenTranslator.Models;
 using GameScreenTranslator.Services;
 using GameScreenTranslator.Services.Translation;
@@ -23,27 +24,40 @@ public sealed class MainForm : Form
     private bool _isLoadingSettings;
     private bool _allowClose;
 
+    // Navigation
+    private SidebarNavButton _navGeneral = null!;
+    private SidebarNavButton _navEngine = null!;
+    private SidebarNavButton _navOverlay = null!;
+    private Panel _pageGeneral = null!;
+    private Panel _pageEngine = null!;
+    private Panel _pageOverlay = null!;
+
+    // Controls
     private ComboBox _cboCaptureMode = null!;
-    private CheckBox _chkAutoHideBanner = null!;
+    private ComboBox _cboGlossaryPack = null!;
+    private ModernButton _btnSyncGlossary = null!;
+    private ModernButton _btnTranslateNow = null!;
+    private ModernButton _btnHideOverlay = null!;
+
     private ComboBox _cboEngine = null!;
     private Label _lblEngineHint = null!;
     private TextBox _txtDeepLKey = null!;
     private TextBox _txtGeminiKey = null!;
     private TextBox _txtGeminiModel = null!;
     private ComboBox _cboSourceLang = null!;
-    private CheckBox _chkOcrBoost = null!;
-    private TrackBar _trkOpacity = null!;
+    private ModernToggle _tglOcrBoost = null!;
+
+    private ModernSlider _sldOpacity = null!;
     private Label _lblOpacityVal = null!;
     private NumericUpDown _numFontScale = null!;
     private NumericUpDown _numAutoHide = null!;
     private ComboBox _cboFontFamily = null!;
-    private CheckBox _chkAutoColor = null!;
-    private ComboBox _cboGlossaryPack = null!;
-    private Button _btnSyncGlossary = null!;
+    private ModernToggle _tglAutoColor = null!;
+    private ModernToggle _tglAutoHideBanner = null!;
     private TextBox _txtGlossary = null!;
+
+    private Label _lblStatusDot = null!;
     private Label _lblStatus = null!;
-    private Button _btnTranslateNow = null!;
-    private Button _btnHideOverlay = null!;
 
     public MainForm()
     {
@@ -53,7 +67,10 @@ public sealed class MainForm : Form
         InitializeUi();
         InitializeTrayIcon();
         LoadSettingsIntoControls();
+        SwitchPage(0);
     }
+
+    private int S(int logicalPx) => LogicalToDeviceUnits(logicalPx);
 
     private static Icon LoadAppIcon()
     {
@@ -66,7 +83,7 @@ public sealed class MainForm : Form
         }
         catch
         {
-            // fallback below
+            // fallback
         }
 
         return Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application;
@@ -75,6 +92,8 @@ public sealed class MainForm : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
+        Theme.ApplyDarkTitleBar(Handle);
+
         _hotkeyManager?.Dispose();
         _hotkeyManager = new GlobalHotkeyManager(Handle);
 
@@ -83,11 +102,11 @@ public sealed class MainForm : Form
 
         if (!ok1 || !ok2)
         {
-            SetStatus("일부 전역 단축키(Alt+T / Alt+C) 등록에 실패했습니다. 다른 프로그램과 충돌할 수 있습니다.", isError: true);
+            SetStatus("전역 단축키(Alt+T / Alt+C) 일부 등록 실패 — 다른 프로그램과 충돌 가능", isError: true);
         }
         else
         {
-            SetStatus("대기 중 — 게임 화면에서 Alt+T (번역 표시 / 숨기기 토글)");
+            SetStatus("준비 완료 · 게임 화면에서 Alt+T로 번역/숨기기 토글");
         }
     }
 
@@ -101,7 +120,7 @@ public sealed class MainForm : Form
                 if (_overlayForm.Visible && !_isTranslating)
                 {
                     _overlayForm.HideOverlay();
-                    SetStatus("오버레이를 숨겼습니다. (Alt+T로 다시 번역)");
+                    SetStatus("오버레이 숨김 · Alt+T로 다시 번역");
                 }
                 else
                 {
@@ -112,7 +131,7 @@ public sealed class MainForm : Form
             if (id == HotkeyHideId)
             {
                 _overlayForm.HideOverlay();
-                SetStatus("오버레이를 숨겼습니다. (Alt+T로 다시 번역)");
+                SetStatus("오버레이 숨김 · Alt+T로 다시 번역");
                 return;
             }
         }
@@ -138,126 +157,327 @@ public sealed class MainForm : Form
         base.OnFormClosing(e);
     }
 
-    private int S(int logicalPx) => LogicalToDeviceUnits(logicalPx);
-
     private void InitializeUi()
     {
-        AutoScaleMode = AutoScaleMode.None; // 수동 LogicalToDeviceUnits(DeviceDpi)로 정밀 스케일링
-        Text = "GameScreenTranslator — 스팀 게임 전체화면 번역기";
-        ClientSize = new Size(S(760), S(780));
-        MinimumSize = new Size(S(700), S(720));
+        AutoScaleMode = AutoScaleMode.None;
+        Text = "GameScreenTranslator";
+        ClientSize = new Size(S(820), S(620));
+        MinimumSize = new Size(S(760), S(580));
         StartPosition = FormStartPosition.CenterScreen;
-        BackColor = Color.FromArgb(24, 26, 33);
-        ForeColor = Color.FromArgb(238, 242, 248);
+        BackColor = Theme.Canvas;
+        ForeColor = Theme.TextPrimary;
         Font = new Font("Malgun Gothic", 9.5f);
 
-        var root = new TableLayoutPanel
+        var shell = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            Padding = new Padding(S(20), S(16), S(20), S(16)),
             ColumnCount = 2,
-            RowCount = 14
+            RowCount = 2,
+            BackColor = Theme.Canvas,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
         };
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(175)));
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(204)));
+        shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        shell.RowStyles.Add(new RowStyle(SizeType.Absolute, S(40)));
 
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 0: 헤더
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 1: Alt+T 번역 모드 & 배너 숨김
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 2: 엔진
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 3: DeepL
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 4: Gemini Key
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 5: Gemini Model
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 6: OCR 언어 & OCR 부스터
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 7: 투명도
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 8: 배율/자동숨김
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 9: 폰트 & 원본색 매칭
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 10: GitHub 게임 용어집
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));  // 11: 수동 추가 용어집
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 12: 액션 버튼
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 13: 상태바
+        // 좌측 사이드바
+        var sidebar = BuildSidebar();
+        shell.Controls.Add(sidebar, 0, 0);
 
-        // 0: 헤더
-        var header = new Label
-        {
-            Text = "단축키:  Alt + T  (화면 번역 ↔ 숨기기 토글)   |   Alt + C (강제 숨기기)",
-            Dock = DockStyle.Fill,
-            MinimumSize = new Size(0, S(38)),
-            Padding = new Padding(S(10), S(8), S(10), S(8)),
-            TextAlign = ContentAlignment.MiddleCenter,
-            BackColor = Color.FromArgb(35, 44, 66),
-            ForeColor = Color.FromArgb(148, 200, 255),
-            Font = new Font("Malgun Gothic", 9.5f, FontStyle.Bold),
-            Margin = new Padding(0, 0, 0, S(12))
-        };
-        root.Controls.Add(header, 0, 0);
-        root.SetColumnSpan(header, 2);
-
-        // 1: Alt+T 번역 모드 & 상단 배너 자동 숨김
-        root.Controls.Add(MakeLabel("Alt+T 번역 모드"), 0, 1);
-        var modePanel = new TableLayoutPanel
+        // 우측 페이지 컨테이너
+        var contentHost = new Panel
         {
             Dock = DockStyle.Fill,
+            BackColor = Theme.Canvas,
+            Padding = new Padding(S(24), S(20), S(24), S(16))
+        };
+
+        _pageGeneral = BuildGeneralPage();
+        _pageEngine = BuildEnginePage();
+        _pageOverlay = BuildOverlayPage();
+
+        contentHost.Controls.Add(_pageGeneral);
+        contentHost.Controls.Add(_pageEngine);
+        contentHost.Controls.Add(_pageOverlay);
+        shell.Controls.Add(contentHost, 1, 0);
+
+        // 하단 상태바
+        var statusBar = BuildStatusBar();
+        shell.Controls.Add(statusBar, 0, 1);
+        shell.SetColumnSpan(statusBar, 2);
+
+        Controls.Add(shell);
+    }
+
+    private Panel BuildSidebar()
+    {
+        var panel = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Theme.Sidebar,
+            Padding = new Padding(S(14), S(18), S(14), S(14))
+        };
+
+        // 우측 1px 구분선
+        panel.Paint += (_, e) =>
+        {
+            using var pen = new Pen(Theme.BorderSubtle, 1f);
+            e.Graphics.DrawLine(pen, panel.Width - 1, 0, panel.Width - 1, panel.Height);
+        };
+
+        // 브랜드 헤더
+        var brandBox = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = S(54),
+            BackColor = Theme.Sidebar,
+            Padding = new Padding(S(4), 0, 0, S(10))
+        };
+
+        var picIcon = new PictureBox
+        {
+            Size = new Size(S(32), S(32)),
+            Location = new Point(S(4), S(4)),
+            SizeMode = PictureBoxSizeMode.Zoom,
+            Image = _appIcon?.ToBitmap()
+        };
+
+        var lblBrand = new Label
+        {
+            Text = "GameScreen",
+            Location = new Point(S(44), S(2)),
             AutoSize = true,
-            ColumnCount = 2,
-            RowCount = 1,
-            Margin = new Padding(0, S(5), 0, S(5))
+            Font = new Font("Malgun Gothic", 10.5f, FontStyle.Bold),
+            ForeColor = Theme.TextPrimary
         };
-        modePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        modePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
 
-        _cboCaptureMode = new ComboBox
+        var lblSub = new Label
         {
-            Dock = DockStyle.Fill,
-            DropDownStyle = ComboBoxStyle.DropDownList,
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Color.FromArgb(36, 39, 49),
-            ForeColor = Color.White,
-            Margin = new Padding(0, 0, S(12), 0)
+            Text = "Translator",
+            Location = new Point(S(44), S(22)),
+            AutoSize = true,
+            Font = new Font("Malgun Gothic", 8.5f),
+            ForeColor = Theme.TextMuted
         };
+
+        brandBox.Controls.Add(picIcon);
+        brandBox.Controls.Add(lblBrand);
+        brandBox.Controls.Add(lblSub);
+
+        // 네비게이션 메뉴
+        var navStack = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            Padding = new Padding(0, S(12), 0, 0),
+            BackColor = Theme.Sidebar
+        };
+
+        _navGeneral = MakeNavButton("번역 · 제어", () => SwitchPage(0));
+        _navEngine = MakeNavButton("엔진 · OCR", () => SwitchPage(1));
+        _navOverlay = MakeNavButton("오버레이 · 용어집", () => SwitchPage(2));
+
+        navStack.Controls.Add(_navGeneral);
+        navStack.Controls.Add(_navEngine);
+        navStack.Controls.Add(_navOverlay);
+
+        // 하단 단축키 안내 카드
+        var shortcutCard = new CardPanel
+        {
+            Dock = DockStyle.Bottom,
+            Height = S(78),
+            FillColor = Color.FromArgb(24, 27, 34),
+            BorderColor = Theme.BorderSubtle,
+            Padding = new Padding(S(12), S(10), S(12), S(10))
+        };
+
+        var lblScTitle = new Label
+        {
+            Text = "단축키",
+            Dock = DockStyle.Top,
+            Height = S(18),
+            Font = new Font("Malgun Gothic", 8f, FontStyle.Bold),
+            ForeColor = Theme.TextMuted
+        };
+
+        var lblScKeys = new Label
+        {
+            Text = "Alt + T   번역 / 숨김\nAlt + C   강제 숨김",
+            Dock = DockStyle.Fill,
+            Font = new Font("Malgun Gothic", 8.5f),
+            ForeColor = Theme.TextSecondary,
+            Padding = new Padding(0, S(4), 0, 0)
+        };
+
+        shortcutCard.Controls.Add(lblScKeys);
+        shortcutCard.Controls.Add(lblScTitle);
+
+        panel.Controls.Add(shortcutCard);
+        panel.Controls.Add(navStack);
+        panel.Controls.Add(brandBox);
+
+        return panel;
+    }
+
+    private SidebarNavButton MakeNavButton(string text, Action onClick)
+    {
+        var btn = new SidebarNavButton
+        {
+            Text = text,
+            Size = new Size(S(174), S(38)),
+            Margin = new Padding(0, 0, 0, S(4))
+        };
+        btn.Click += (_, _) => onClick();
+        return btn;
+    }
+
+    private Panel BuildGeneralPage()
+    {
+        var page = MakePageContainer();
+        var stack = MakePageStack();
+
+        stack.Controls.Add(MakePageHeader("번역 · 제어", "게임 플레이 중 Alt+T 한 번으로 화면을 즉시 번역합니다."));
+
+        // 카드 1: 빠른 실행 & 캡처 모드
+        var cardMode = MakeCard();
+        var gridMode = MakeCardGrid(2);
+        gridMode.Controls.Add(MakeFieldLabel("Alt+T 동작 모드", "전체 화면 또는 드래그한 부분만 번역"), 0, 0);
+
+        _cboCaptureMode = MakeDarkCombo();
         _cboCaptureMode.Items.AddRange(new object[]
         {
             "전체 화면 번역",
             "부분 드래그 번역 (영역 선택)"
         });
         _cboCaptureMode.SelectedIndexChanged += (_, _) => SaveSettingsFromControls();
+        gridMode.Controls.Add(_cboCaptureMode, 1, 0);
 
-        _chkAutoHideBanner = new CheckBox
-        {
-            Text = "상단 배너 자동 숨김 (2.5초)",
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            ForeColor = Color.FromArgb(215, 226, 244),
-            Margin = new Padding(0, S(3), 0, 0)
-        };
-        _chkAutoHideBanner.CheckedChanged += (_, _) => SaveSettingsFromControls();
-
-        modePanel.Controls.Add(_cboCaptureMode, 0, 0);
-        modePanel.Controls.Add(_chkAutoHideBanner, 1, 0);
-        root.Controls.Add(modePanel, 1, 1);
-
-        // 2: 번역 엔진 + 자동 폴백 한 줄 설명
-        root.Controls.Add(MakeLabel("번역 엔진", topAligned: true), 0, 2);
-        var enginePanel = new TableLayoutPanel
+        // 액션 버튼 줄
+        var btnRow = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             AutoSize = true,
-            ColumnCount = 1,
-            RowCount = 2,
-            Margin = new Padding(0, S(5), 0, S(4))
+            ColumnCount = 2,
+            RowCount = 1,
+            Margin = new Padding(0, S(12), 0, 0)
         };
-        enginePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        enginePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        enginePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        btnRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58));
+        btnRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42));
 
-        _cboEngine = new ComboBox
+        _btnTranslateNow = new ModernButton
+        {
+            Text = "지금 화면 번역  (Alt+T)",
+            IsPrimary = true,
+            Dock = DockStyle.Fill,
+            Height = S(42),
+            Margin = new Padding(0, 0, S(10), 0)
+        };
+        _btnTranslateNow.Click += async (_, _) => await TranslateActiveScreenAsync();
+
+        _btnHideOverlay = new ModernButton
+        {
+            Text = "오버레이 숨기기  (Alt+C)",
+            IsPrimary = false,
+            Dock = DockStyle.Fill,
+            Height = S(42),
+            Margin = Padding.Empty
+        };
+        _btnHideOverlay.Click += (_, _) =>
+        {
+            _overlayForm.HideOverlay();
+            SetStatus("오버레이 숨김");
+        };
+
+        btnRow.Controls.Add(_btnTranslateNow, 0, 0);
+        btnRow.Controls.Add(_btnHideOverlay, 1, 0);
+        gridMode.Controls.Add(btnRow, 0, 1);
+        gridMode.SetColumnSpan(btnRow, 2);
+
+        cardMode.Controls.Add(gridMode);
+        stack.Controls.Add(cardMode);
+
+        // 카드 2: GitHub 게임 용어집
+        var cardGlossary = MakeCard();
+        var gridGlossary = MakeCardGrid(2);
+
+        gridGlossary.Controls.Add(MakeSectionTitle("게임 용어집 (GitHub 동기화)"), 0, 0);
+        gridGlossary.SetColumnSpan(gridGlossary.Controls[^1], 2);
+
+        var packRow = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            DropDownStyle = ComboBoxStyle.DropDownList,
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Color.FromArgb(36, 39, 49),
-            ForeColor = Color.White,
-            Margin = new Padding(0)
+            AutoSize = true,
+            ColumnCount = 2,
+            RowCount = 1,
+            Margin = new Padding(0, S(8), 0, 0)
         };
+        packRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 66));
+        packRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 34));
+
+        _cboGlossaryPack = MakeDarkCombo();
+        _cboGlossaryPack.Margin = new Padding(0, S(3), S(10), S(3));
+        _cboGlossaryPack.SelectedIndexChanged += (_, _) => SaveSettingsFromControls();
+
+        _btnSyncGlossary = new ModernButton
+        {
+            Text = "GitHub 용어집 받기",
+            IsPrimary = false,
+            Dock = DockStyle.Fill,
+            Height = S(34),
+            Margin = Padding.Empty
+        };
+        _btnSyncGlossary.Click += async (_, _) => await SyncGlossariesFromGitHubAsync();
+
+        packRow.Controls.Add(_cboGlossaryPack, 0, 0);
+        packRow.Controls.Add(_btnSyncGlossary, 1, 0);
+        gridGlossary.Controls.Add(packRow, 0, 1);
+        gridGlossary.SetColumnSpan(packRow, 2);
+
+        cardGlossary.Controls.Add(gridGlossary);
+        stack.Controls.Add(cardGlossary);
+
+        // 팁 안내 카드
+        var tipCard = new CardPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            FillColor = Color.FromArgb(21, 24, 30),
+            BorderColor = Theme.BorderSubtle,
+            Padding = new Padding(S(16), S(12), S(16), S(12)),
+            Margin = new Padding(0, S(4), 0, 0)
+        };
+        var lblTip = new Label
+        {
+            Text = "팁 · 스팀 게임은 '테두리 없는 창 모드(Borderless)'에서 가장 자연스럽게 표시됩니다.\n창을 닫으면 트레이로 내려가며 게임 중에도 Alt+T가 계속 동작합니다.",
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            Font = new Font("Malgun Gothic", 8.5f),
+            ForeColor = Theme.TextMuted
+        };
+        tipCard.Controls.Add(lblTip);
+        stack.Controls.Add(tipCard);
+
+        page.Controls.Add(stack);
+        return page;
+    }
+
+    private Panel BuildEnginePage()
+    {
+        var page = MakePageContainer();
+        var stack = MakePageStack();
+
+        stack.Controls.Add(MakePageHeader("엔진 · OCR", "상위 엔진 한도 초과나 오류 시 무료 Google 번역으로 자동 전환됩니다."));
+
+        // 카드 1: 번역 엔진 & API 키
+        var cardEngine = MakeCard();
+        var grid = MakeCardGrid(5);
+
+        grid.Controls.Add(MakeFieldLabel("번역 엔진", "품질·속도에 맞춰 선택"), 0, 0);
+        _cboEngine = MakeDarkCombo();
         _cboEngine.Items.AddRange(new object[]
         {
             "Google 번역 (무료 · 키 불필요 · 즉시 사용)",
@@ -269,83 +489,73 @@ public sealed class MainForm : Form
             UpdateApiFieldStates();
             SaveSettingsFromControls();
         };
+        grid.Controls.Add(_cboEngine, 1, 0);
 
         _lblEngineHint = new Label
         {
             Dock = DockStyle.Fill,
             AutoSize = true,
-            ForeColor = Color.FromArgb(145, 165, 198),
             Font = new Font("Malgun Gothic", 8.5f),
-            Margin = new Padding(2, S(4), 0, 0)
+            ForeColor = Theme.TextSecondary,
+            Margin = new Padding(0, S(2), 0, S(10))
         };
+        grid.Controls.Add(_lblEngineHint, 0, 1);
+        grid.SetColumnSpan(_lblEngineHint, 2);
 
-        enginePanel.Controls.Add(_cboEngine, 0, 0);
-        enginePanel.Controls.Add(_lblEngineHint, 0, 1);
-        root.Controls.Add(enginePanel, 1, 2);
-
-        // 3: DeepL Key
-        root.Controls.Add(MakeLabel("DeepL API 키"), 0, 3);
-        _txtDeepLKey = MakeTextBox(isPassword: true, placeholder: "DeepL Free/Pro API 키 (예: xxxxxxxx:fx)");
+        grid.Controls.Add(MakeFieldLabel("DeepL API 키", "Free(:fx) / Pro 자동 판별"), 0, 2);
+        _txtDeepLKey = MakeDarkTextBox(isPassword: true, placeholder: "예: xxxxxxxx-xxxx:fx");
         _txtDeepLKey.Leave += (_, _) => SaveSettingsFromControls();
-        root.Controls.Add(_txtDeepLKey, 1, 3);
+        grid.Controls.Add(_txtDeepLKey, 1, 2);
 
-        // 4: Gemini Key
-        root.Controls.Add(MakeLabel("Gemini API 키"), 0, 4);
-        _txtGeminiKey = MakeTextBox(isPassword: true, placeholder: "Google AI Studio API 키");
+        grid.Controls.Add(MakeFieldLabel("Gemini API 키", "Google AI Studio 키"), 0, 3);
+        _txtGeminiKey = MakeDarkTextBox(isPassword: true, placeholder: "AIza...");
         _txtGeminiKey.Leave += (_, _) => SaveSettingsFromControls();
-        root.Controls.Add(_txtGeminiKey, 1, 4);
+        grid.Controls.Add(_txtGeminiKey, 1, 3);
 
-        // 5: Gemini Model
-        root.Controls.Add(MakeLabel("Gemini 모델"), 0, 5);
-        _txtGeminiModel = MakeTextBox(isPassword: false, placeholder: "gemini-2.5-flash");
+        grid.Controls.Add(MakeFieldLabel("Gemini 모델", "기본값: gemini-2.5-flash"), 0, 4);
+        _txtGeminiModel = MakeDarkTextBox(isPassword: false, placeholder: "gemini-2.5-flash");
         _txtGeminiModel.Leave += (_, _) => SaveSettingsFromControls();
-        root.Controls.Add(_txtGeminiModel, 1, 5);
+        grid.Controls.Add(_txtGeminiModel, 1, 4);
 
-        // 6: OCR 원문 언어 & 인식률 부스터
-        root.Controls.Add(MakeLabel("게임 원문 언어 (OCR)"), 0, 6);
-        var ocrPanel = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            ColumnCount = 2,
-            RowCount = 1,
-            Margin = new Padding(0, S(5), 0, S(5))
-        };
-        ocrPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        ocrPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        cardEngine.Controls.Add(grid);
+        stack.Controls.Add(cardEngine);
 
-        _cboSourceLang = new ComboBox
-        {
-            Dock = DockStyle.Fill,
-            DropDownStyle = ComboBoxStyle.DropDownList,
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Color.FromArgb(36, 39, 49),
-            ForeColor = Color.White,
-            Margin = new Padding(0, 0, S(12), 0)
-        };
+        // 카드 2: OCR 설정
+        var cardOcr = MakeCard();
+        var gridOcr = MakeCardGrid(2);
+
+        gridOcr.Controls.Add(MakeFieldLabel("게임 원문 언어", "Windows 내장 오프라인 OCR"), 0, 0);
+        _cboSourceLang = MakeDarkCombo();
         foreach (var lang in WindowsOcrService.GetAvailableLanguages())
-        {
             _cboSourceLang.Items.Add(lang);
-        }
         _cboSourceLang.SelectedIndexChanged += (_, _) => SaveSettingsFromControls();
+        gridOcr.Controls.Add(_cboSourceLang, 1, 0);
 
-        _chkOcrBoost = new CheckBox
-        {
-            Text = "OCR 인식률 부스터 (2배·대비)",
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            ForeColor = Color.FromArgb(215, 226, 244),
-            Margin = new Padding(0, S(3), 0, 0)
-        };
-        _chkOcrBoost.CheckedChanged += (_, _) => SaveSettingsFromControls();
+        gridOcr.Controls.Add(MakeFieldLabel("OCR 인식률 부스터", "2배 확대 + 대비 강화 (작은 폰트 개선)"), 0, 1);
+        _tglOcrBoost = MakeToggle();
+        _tglOcrBoost.CheckedChanged += (_, _) => SaveSettingsFromControls();
+        gridOcr.Controls.Add(_tglOcrBoost, 1, 1);
 
-        ocrPanel.Controls.Add(_cboSourceLang, 0, 0);
-        ocrPanel.Controls.Add(_chkOcrBoost, 1, 0);
-        root.Controls.Add(ocrPanel, 1, 6);
+        cardOcr.Controls.Add(gridOcr);
+        stack.Controls.Add(cardOcr);
 
-        // 7: 배경 불투명도
-        root.Controls.Add(MakeLabel("오버레이 배경 진하기"), 0, 7);
-        var opacityPanel = new TableLayoutPanel
+        page.Controls.Add(stack);
+        return page;
+    }
+
+    private Panel BuildOverlayPage()
+    {
+        var page = MakePageContainer();
+        var stack = MakePageStack();
+
+        stack.Controls.Add(MakePageHeader("오버레이 · 용어집", "게임 화면에 자연스럽게 녹아들도록 색상·폰트·배너를 조정합니다."));
+
+        // 카드 1: 표시 스타일
+        var cardStyle = MakeCard();
+        var gridStyle = MakeCardGrid(5);
+
+        gridStyle.Controls.Add(MakeFieldLabel("배경 불투명도", "100% 권장 (원문 겹침 방지)"), 0, 0);
+        var sliderRow = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             AutoSize = true,
@@ -353,272 +563,347 @@ public sealed class MainForm : Form
             RowCount = 1,
             Margin = new Padding(0, S(4), 0, S(4))
         };
-        opacityPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        opacityPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(60)));
-        _trkOpacity = new TrackBar
-        {
-            Dock = DockStyle.Fill,
-            Minimum = 180,
-            Maximum = 255,
-            TickFrequency = 15,
-            AutoSize = false,
-            Height = S(32)
-        };
+        sliderRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        sliderRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(50)));
+
+        _sldOpacity = new ModernSlider { Dock = DockStyle.Fill, Minimum = 180, Maximum = 255, Height = S(28) };
         _lblOpacityVal = new Label
         {
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleRight,
-            ForeColor = Color.FromArgb(200, 215, 240)
+            ForeColor = Theme.TextPrimary,
+            Font = new Font("Malgun Gothic", 9f, FontStyle.Bold)
         };
-        _trkOpacity.ValueChanged += (_, _) =>
+        _sldOpacity.ValueChanged += (_, _) =>
         {
-            _lblOpacityVal.Text = $"{(int)(_trkOpacity.Value / 255.0 * 100)}%";
+            _lblOpacityVal.Text = $"{(int)Math.Round(_sldOpacity.Value / 255.0 * 100)}%";
             SaveSettingsFromControls();
         };
-        opacityPanel.Controls.Add(_trkOpacity, 0, 0);
-        opacityPanel.Controls.Add(_lblOpacityVal, 1, 0);
-        root.Controls.Add(opacityPanel, 1, 7);
+        sliderRow.Controls.Add(_sldOpacity, 0, 0);
+        sliderRow.Controls.Add(_lblOpacityVal, 1, 0);
+        gridStyle.Controls.Add(sliderRow, 1, 0);
 
-        // 8: 글자 배율 & 자동 숨김
-        root.Controls.Add(MakeLabel("글자 배율 / 자동숨김"), 0, 8);
-        var tunePanel = new FlowLayoutPanel
+        gridStyle.Controls.Add(MakeFieldLabel("한글 폰트", "게임 분위기에 맞는 서체 선택"), 0, 1);
+        _cboFontFamily = MakeDarkCombo();
+        _cboFontFamily.Items.AddRange(new object[] { "Malgun Gothic", "Batang", "Gungsuh", "Gulim", "Dotum" });
+        _cboFontFamily.SelectedIndexChanged += (_, _) => SaveSettingsFromControls();
+        gridStyle.Controls.Add(_cboFontFamily, 1, 1);
+
+        gridStyle.Controls.Add(MakeFieldLabel("글자 배율 / 자동숨김", "자동숨김 0초 = Alt+T 수동 토글"), 0, 2);
+        var numRow = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
             AutoSize = true,
             WrapContents = false,
-            Margin = new Padding(0, S(5), 0, S(5))
+            Margin = new Padding(0, S(4), 0, S(4))
         };
-        _numFontScale = new NumericUpDown
-        {
-            DecimalPlaces = 2,
-            Increment = 0.05m,
-            Minimum = 0.70m,
-            Maximum = 1.60m,
-            Value = 1.00m,
-            Width = S(90),
-            BackColor = Color.FromArgb(36, 39, 49),
-            ForeColor = Color.White,
-            BorderStyle = BorderStyle.FixedSingle
-        };
+        _numFontScale = MakeDarkNumeric(0.70m, 1.60m, 1.00m, 0.05m, 2, S(86));
         _numFontScale.ValueChanged += (_, _) => SaveSettingsFromControls();
 
-        var lblAutoHide = new Label
+        var lblSec = new Label
         {
-            Text = "자동 숨김 (초, 0=수동):",
+            Text = "자동 숨김(초):",
             AutoSize = true,
-            Margin = new Padding(S(18), S(5), S(8), 0),
-            ForeColor = Color.FromArgb(210, 218, 232)
+            ForeColor = Theme.TextSecondary,
+            Margin = new Padding(S(16), S(5), S(6), 0)
         };
-        _numAutoHide = new NumericUpDown
-        {
-            Minimum = 0,
-            Maximum = 60,
-            Value = 0,
-            Width = S(75),
-            BackColor = Color.FromArgb(36, 39, 49),
-            ForeColor = Color.White,
-            BorderStyle = BorderStyle.FixedSingle
-        };
+        _numAutoHide = MakeDarkNumeric(0, 60, 0, 1, 0, S(72));
         _numAutoHide.ValueChanged += (_, _) => SaveSettingsFromControls();
 
-        tunePanel.Controls.Add(_numFontScale);
-        tunePanel.Controls.Add(lblAutoHide);
-        tunePanel.Controls.Add(_numAutoHide);
-        root.Controls.Add(tunePanel, 1, 8);
+        numRow.Controls.Add(_numFontScale);
+        numRow.Controls.Add(lblSec);
+        numRow.Controls.Add(_numAutoHide);
+        gridStyle.Controls.Add(numRow, 1, 2);
 
-        // 9: 오버레이 폰트 & 원본색 자동 매칭
-        root.Controls.Add(MakeLabel("폰트 / 색상 매칭"), 0, 9);
-        var stylePanel = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            ColumnCount = 2,
-            RowCount = 1,
-            Margin = new Padding(0, S(5), 0, S(5))
-        };
-        stylePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));
-        stylePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52));
+        gridStyle.Controls.Add(MakeFieldLabel("원본 색상 자동 매칭", "게임 배경·글자색을 그대로 추출해 적용"), 0, 3);
+        _tglAutoColor = MakeToggle();
+        _tglAutoColor.CheckedChanged += (_, _) => SaveSettingsFromControls();
+        gridStyle.Controls.Add(_tglAutoColor, 1, 3);
 
-        _cboFontFamily = new ComboBox
-        {
-            Dock = DockStyle.Fill,
-            DropDownStyle = ComboBoxStyle.DropDownList,
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Color.FromArgb(36, 39, 49),
-            ForeColor = Color.White,
-            Margin = new Padding(0, 0, S(12), 0)
-        };
-        _cboFontFamily.Items.AddRange(new object[]
-        {
-            "Malgun Gothic",
-            "Batang",
-            "Gungsuh",
-            "Gulim",
-            "Dotum"
-        });
-        _cboFontFamily.SelectedIndexChanged += (_, _) => SaveSettingsFromControls();
+        gridStyle.Controls.Add(MakeFieldLabel("상단 배너 자동 숨김", "번역 완료 2.5초 후 상단 배너만 제거"), 0, 4);
+        _tglAutoHideBanner = MakeToggle();
+        _tglAutoHideBanner.CheckedChanged += (_, _) => SaveSettingsFromControls();
+        gridStyle.Controls.Add(_tglAutoHideBanner, 1, 4);
 
-        _chkAutoColor = new CheckBox
-        {
-            Text = "원본 배경·글자색 자동 매칭",
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            ForeColor = Color.FromArgb(215, 226, 244),
-            Margin = new Padding(0, S(3), 0, 0)
-        };
-        _chkAutoColor.CheckedChanged += (_, _) => SaveSettingsFromControls();
+        cardStyle.Controls.Add(gridStyle);
+        stack.Controls.Add(cardStyle);
 
-        stylePanel.Controls.Add(_cboFontFamily, 0, 0);
-        stylePanel.Controls.Add(_chkAutoColor, 1, 0);
-        root.Controls.Add(stylePanel, 1, 9);
+        // 카드 2: 개인 추가 용어집
+        var cardManual = MakeCard();
+        var gridManual = MakeCardGrid(2);
+        gridManual.Controls.Add(MakeSectionTitle("추가 용어집 (선택 · 한 줄에 원문=번역)"), 0, 0);
+        gridManual.SetColumnSpan(gridManual.Controls[^1], 2);
 
-        // 10: GitHub 게임 용어집 선택 + 원클릭 다운로드
-        root.Controls.Add(MakeLabel("게임 용어집 (GitHub)"), 0, 10);
-        var packPanel = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            ColumnCount = 2,
-            RowCount = 1,
-            Margin = new Padding(0, S(5), 0, S(5))
-        };
-        packPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 65));
-        packPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 35));
-
-        _cboGlossaryPack = new ComboBox
-        {
-            Dock = DockStyle.Fill,
-            DropDownStyle = ComboBoxStyle.DropDownList,
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Color.FromArgb(36, 39, 49),
-            ForeColor = Color.White,
-            Margin = new Padding(0, 0, S(10), 0)
-        };
-        _cboGlossaryPack.SelectedIndexChanged += (_, _) => SaveSettingsFromControls();
-
-        _btnSyncGlossary = new Button
-        {
-            Text = "GitHub 용어집 받기",
-            Dock = DockStyle.Fill,
-            Height = S(30),
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Color.FromArgb(46, 92, 168),
-            ForeColor = Color.White,
-            Margin = new Padding(0)
-        };
-        _btnSyncGlossary.FlatAppearance.BorderSize = 0;
-        _btnSyncGlossary.Click += async (_, _) => await SyncGlossariesFromGitHubAsync();
-
-        packPanel.Controls.Add(_cboGlossaryPack, 0, 0);
-        packPanel.Controls.Add(_btnSyncGlossary, 1, 0);
-        root.Controls.Add(packPanel, 1, 10);
-
-        // 11: 수동 추가 용어집
-        root.Controls.Add(MakeLabel("추가 용어집 (선택)\n(한 줄에 원문=번역)", topAligned: true), 0, 11);
         _txtGlossary = new TextBox
         {
             Dock = DockStyle.Fill,
             Multiline = true,
-            MinimumSize = new Size(0, S(86)),
+            Height = S(86),
             ScrollBars = ScrollBars.Vertical,
-            BackColor = Color.FromArgb(36, 39, 49),
-            ForeColor = Color.White,
+            BackColor = Theme.InputBg,
+            ForeColor = Theme.TextPrimary,
             BorderStyle = BorderStyle.FixedSingle,
-            Margin = new Padding(0, S(6), 0, S(8)),
-            PlaceholderText = "예시:\nBonfire=화톳불\nEstus Flask=에스트 병"
+            Margin = new Padding(0, S(8), 0, 0),
+            PlaceholderText = "Bonfire=화톳불\nEstus Flask=에스트 병"
         };
         _txtGlossary.Leave += (_, _) => SaveSettingsFromControls();
-        root.Controls.Add(_txtGlossary, 1, 11);
+        gridManual.Controls.Add(_txtGlossary, 0, 1);
+        gridManual.SetColumnSpan(_txtGlossary, 2);
 
-        // 12: 액션 버튼 (비율 기반 3열 배치로 글자 잘림 방지)
-        var btnPanel = new TableLayoutPanel
+        cardManual.Controls.Add(gridManual);
+        stack.Controls.Add(cardManual);
+
+        page.Controls.Add(stack);
+        return page;
+    }
+
+    private Panel BuildStatusBar()
+    {
+        var bar = new Panel
         {
             Dock = DockStyle.Fill,
-            AutoSize = true,
+            BackColor = Color.FromArgb(14, 15, 18),
+            Padding = new Padding(S(14), 0, S(14), 0)
+        };
+        bar.Paint += (_, e) =>
+        {
+            using var pen = new Pen(Theme.BorderSubtle, 1f);
+            e.Graphics.DrawLine(pen, 0, 0, bar.Width, 0);
+        };
+
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
             ColumnCount = 3,
             RowCount = 1,
-            Margin = new Padding(0, S(6), 0, S(8))
+            BackColor = Color.Transparent
         };
-        btnPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
-        btnPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 38));
-        btnPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 22));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(18)));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(96)));
 
-        _btnTranslateNow = new Button
+        _lblStatusDot = new Label
         {
-            Text = "지금 화면 번역 (Alt+T)",
+            Text = "●",
             Dock = DockStyle.Fill,
-            Height = S(40),
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Color.FromArgb(47, 118, 232),
-            ForeColor = Color.White,
-            Font = new Font("Malgun Gothic", 9.5f, FontStyle.Bold),
-            Margin = new Padding(0, 0, S(8), 0)
+            TextAlign = ContentAlignment.MiddleLeft,
+            ForeColor = Theme.Success,
+            Font = new Font("Malgun Gothic", 8f)
         };
-        _btnTranslateNow.FlatAppearance.BorderSize = 0;
-        _btnTranslateNow.Click += async (_, _) => await TranslateActiveScreenAsync();
 
-        _btnHideOverlay = new Button
+        _lblStatus = new Label
         {
-            Text = "오버레이 숨기기 (Alt+C)",
+            Text = "준비 완료",
             Dock = DockStyle.Fill,
-            Height = S(40),
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Color.FromArgb(56, 61, 76),
-            ForeColor = Color.White,
-            Margin = new Padding(0, 0, S(8), 0)
-        };
-        _btnHideOverlay.FlatAppearance.BorderSize = 0;
-        _btnHideOverlay.Click += (_, _) =>
-        {
-            _overlayForm.HideOverlay();
-            SetStatus("오버레이를 숨겼습니다.");
+            TextAlign = ContentAlignment.MiddleLeft,
+            ForeColor = Theme.TextSecondary,
+            Font = new Font("Malgun Gothic", 8.5f),
+            AutoEllipsis = true
         };
 
-        var btnClearCache = new Button
+        var btnCache = new ModernButton
         {
             Text = "캐시 비우기",
             Dock = DockStyle.Fill,
-            Height = S(40),
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Color.FromArgb(46, 50, 62),
-            ForeColor = Color.Gainsboro,
-            Margin = new Padding(0)
+            Font = new Font("Malgun Gothic", 8.2f),
+            Margin = new Padding(S(6), S(6), 0, S(6)),
+            CornerRadius = 6
         };
-        btnClearCache.FlatAppearance.BorderSize = 0;
-        btnClearCache.Click += (_, _) =>
+        btnCache.Click += (_, _) =>
         {
             _translationService.ClearCache();
             SetStatus("번역 캐시를 비웠습니다.");
         };
 
-        btnPanel.Controls.Add(_btnTranslateNow, 0, 0);
-        btnPanel.Controls.Add(_btnHideOverlay, 1, 0);
-        btnPanel.Controls.Add(btnClearCache, 2, 0);
-        root.Controls.Add(btnPanel, 0, 12);
-        root.SetColumnSpan(btnPanel, 2);
+        layout.Controls.Add(_lblStatusDot, 0, 0);
+        layout.Controls.Add(_lblStatus, 1, 0);
+        layout.Controls.Add(btnCache, 2, 0);
+        bar.Controls.Add(layout);
 
-        // 13: 상태바
-        _lblStatus = new Label
+        return bar;
+    }
+
+    private void SwitchPage(int index)
+    {
+        _pageGeneral.Visible = index == 0;
+        _pageEngine.Visible = index == 1;
+        _pageOverlay.Visible = index == 2;
+
+        _navGeneral.Selected = index == 0;
+        _navEngine.Selected = index == 1;
+        _navOverlay.Selected = index == 2;
+    }
+
+    private Panel MakePageContainer() => new()
+    {
+        Dock = DockStyle.Fill,
+        BackColor = Theme.Canvas,
+        AutoScroll = true,
+        Visible = false
+    };
+
+    private TableLayoutPanel MakePageStack()
+    {
+        var stack = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            ColumnCount = 1,
+            BackColor = Theme.Canvas,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        return stack;
+    }
+
+    private Panel MakePageHeader(string title, string subtitle)
+    {
+        var p = new Panel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            BackColor = Theme.Canvas,
+            Margin = new Padding(0, 0, 0, S(14))
+        };
+
+        var lblTitle = new Label
+        {
+            Text = title,
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            Font = new Font("Malgun Gothic", 14f, FontStyle.Bold),
+            ForeColor = Theme.TextPrimary
+        };
+
+        var lblSub = new Label
+        {
+            Text = subtitle,
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            Font = new Font("Malgun Gothic", 8.8f),
+            ForeColor = Theme.TextMuted,
+            Padding = new Padding(0, S(3), 0, 0)
+        };
+
+        p.Controls.Add(lblSub);
+        p.Controls.Add(lblTitle);
+        return p;
+    }
+
+    private CardPanel MakeCard() => new()
+    {
+        Dock = DockStyle.Top,
+        AutoSize = true,
+        Padding = new Padding(S(18), S(14), S(18), S(14)),
+        Margin = new Padding(0, 0, 0, S(12))
+    };
+
+    private TableLayoutPanel MakeCardGrid(int rows)
+    {
+        var grid = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            ColumnCount = 2,
+            RowCount = rows,
+            BackColor = Theme.Surface,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(215)));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        for (int i = 0; i < rows; i++)
+            grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        return grid;
+    }
+
+    private Panel MakeFieldLabel(string title, string desc)
+    {
+        var p = new Panel
         {
             Dock = DockStyle.Fill,
-            AutoSize = false,
-            Height = S(44),
-            BackColor = Color.FromArgb(18, 20, 26),
-            ForeColor = Color.FromArgb(170, 220, 180),
-            Padding = new Padding(S(10), S(6), S(10), S(6)),
-            TextAlign = ContentAlignment.MiddleLeft
+            AutoSize = true,
+            BackColor = Theme.Surface,
+            Margin = new Padding(0, S(6), S(12), S(6))
         };
-        root.Controls.Add(_lblStatus, 0, 13);
-        root.SetColumnSpan(_lblStatus, 2);
 
-        Controls.Add(root);
+        var l1 = new Label
+        {
+            Text = title,
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            Font = new Font("Malgun Gothic", 9.2f, FontStyle.Bold),
+            ForeColor = Theme.TextPrimary
+        };
+        var l2 = new Label
+        {
+            Text = desc,
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            Font = new Font("Malgun Gothic", 8f),
+            ForeColor = Theme.TextMuted,
+            Padding = new Padding(0, S(2), 0, 0)
+        };
+
+        p.Controls.Add(l2);
+        p.Controls.Add(l1);
+        return p;
     }
+
+    private Label MakeSectionTitle(string text) => new()
+    {
+        Text = text,
+        Dock = DockStyle.Fill,
+        AutoSize = true,
+        Font = new Font("Malgun Gothic", 9.5f, FontStyle.Bold),
+        ForeColor = Theme.TextPrimary,
+        Margin = new Padding(0, 0, 0, S(2))
+    };
+
+    private DarkComboBox MakeDarkCombo() => new()
+    {
+        Dock = DockStyle.Fill,
+        ItemHeight = S(24),
+        Margin = new Padding(0, S(8), 0, S(6))
+    };
+
+    private TextBox MakeDarkTextBox(bool isPassword, string placeholder) => new()
+    {
+        Dock = DockStyle.Fill,
+        UseSystemPasswordChar = isPassword,
+        BackColor = Theme.InputBg,
+        ForeColor = Theme.TextPrimary,
+        BorderStyle = BorderStyle.FixedSingle,
+        PlaceholderText = placeholder,
+        Margin = new Padding(0, S(8), 0, S(6))
+    };
+
+    private ModernToggle MakeToggle() => new()
+    {
+        Dock = DockStyle.Fill,
+        Height = S(32),
+        Margin = new Padding(0, S(6), 0, S(6))
+    };
+
+    private NumericUpDown MakeDarkNumeric(decimal min, decimal max, decimal val, decimal inc, int decimals, int width) => new()
+    {
+        Minimum = min,
+        Maximum = max,
+        Value = val,
+        Increment = inc,
+        DecimalPlaces = decimals,
+        Width = width,
+        BackColor = Theme.InputBg,
+        ForeColor = Theme.TextPrimary,
+        BorderStyle = BorderStyle.FixedSingle
+    };
 
     private void InitializeTrayIcon()
     {
         var menu = new ContextMenuStrip();
         menu.Items.Add("설정 창 열기", null, (_, _) => ShowMainWindow());
-        menu.Items.Add("화면 번역 (Alt+T)", null, async (_, _) => await TranslateActiveScreenAsync());
+        menu.Items.Add("화면 번역 / 숨김 (Alt+T)", null, async (_, _) => await TranslateActiveScreenAsync());
         menu.Items.Add("오버레이 숨기기 (Alt+C)", null, (_, _) => _overlayForm.HideOverlay());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("완전 종료", null, (_, _) =>
@@ -630,7 +915,7 @@ public sealed class MainForm : Form
         _trayIcon = new NotifyIcon
         {
             Icon = _appIcon ?? SystemIcons.Application,
-            Text = "GameScreenTranslator (Alt+T 번역 / Alt+C 숨기기)",
+            Text = "GameScreenTranslator (Alt+T 번역/숨김)",
             ContextMenuStrip = menu,
             Visible = true
         };
@@ -650,7 +935,7 @@ public sealed class MainForm : Form
         try
         {
             _cboCaptureMode.SelectedIndex = (int)_settings.CaptureMode;
-            _chkAutoHideBanner.Checked = _settings.AutoHideTopBanner;
+            _tglAutoHideBanner.Checked = _settings.AutoHideTopBanner;
             _cboEngine.SelectedIndex = (int)_settings.Engine;
             _txtDeepLKey.Text = _settings.DeepLApiKey;
             _txtGeminiKey.Text = _settings.GeminiApiKey;
@@ -671,16 +956,16 @@ public sealed class MainForm : Form
                 _cboSourceLang.SelectedItem = matched;
             }
 
-            // 이전 버전 버그로 180 미만(예: 43%)으로 저장된 경우 100%(255)로 자동 교정
             var alpha = _settings.OverlayBackgroundAlpha < 180 ? 255 : _settings.OverlayBackgroundAlpha;
-            _trkOpacity.Value = Math.Clamp(alpha, _trkOpacity.Minimum, _trkOpacity.Maximum);
-            _lblOpacityVal.Text = $"{(int)Math.Round(_trkOpacity.Value / 255.0 * 100)}%";
+            _sldOpacity.Value = Math.Clamp(alpha, _sldOpacity.Minimum, _sldOpacity.Maximum);
+            _lblOpacityVal.Text = $"{(int)Math.Round(_sldOpacity.Value / 255.0 * 100)}%";
             _numFontScale.Value = Math.Clamp((decimal)_settings.FontScale, _numFontScale.Minimum, _numFontScale.Maximum);
             _numAutoHide.Value = Math.Clamp(_settings.AutoHideSeconds, (int)_numAutoHide.Minimum, (int)_numAutoHide.Maximum);
-            _chkOcrBoost.Checked = _settings.EnableOcrBoost;
+            _tglOcrBoost.Checked = _settings.EnableOcrBoost;
+
             var fontIdx = _cboFontFamily.Items.IndexOf(_settings.OverlayFontFamily);
             _cboFontFamily.SelectedIndex = fontIdx >= 0 ? fontIdx : 0;
-            _chkAutoColor.Checked = _settings.AutoMatchColors;
+            _tglAutoColor.Checked = _settings.AutoMatchColors;
             RefreshGlossaryDropdown(_settings.SelectedGlossaryFile);
             _txtGlossary.Text = _settings.GlossaryText;
 
@@ -698,7 +983,7 @@ public sealed class MainForm : Form
             return;
 
         _settings.CaptureMode = (CaptureModeType)Math.Max(0, _cboCaptureMode.SelectedIndex);
-        _settings.AutoHideTopBanner = _chkAutoHideBanner.Checked;
+        _settings.AutoHideTopBanner = _tglAutoHideBanner.Checked;
         _settings.Engine = (TranslationEngineType)Math.Max(0, _cboEngine.SelectedIndex);
         _settings.DeepLApiKey = _txtDeepLKey.Text.Trim();
         _settings.GeminiApiKey = _txtGeminiKey.Text.Trim();
@@ -709,12 +994,12 @@ public sealed class MainForm : Form
         if (_cboSourceLang.SelectedItem is OcrLanguageOption langOpt)
             _settings.SourceLanguageTag = langOpt.LanguageTag;
 
-        _settings.OverlayBackgroundAlpha = _trkOpacity.Value;
+        _settings.OverlayBackgroundAlpha = _sldOpacity.Value;
         _settings.FontScale = (float)_numFontScale.Value;
         _settings.AutoHideSeconds = (int)_numAutoHide.Value;
-        _settings.EnableOcrBoost = _chkOcrBoost.Checked;
+        _settings.EnableOcrBoost = _tglOcrBoost.Checked;
         _settings.OverlayFontFamily = _cboFontFamily.SelectedItem?.ToString() ?? "Malgun Gothic";
-        _settings.AutoMatchColors = _chkAutoColor.Checked;
+        _settings.AutoMatchColors = _tglAutoColor.Checked;
         if (_cboGlossaryPack.SelectedItem is GlossaryPack pack)
             _settings.SelectedGlossaryFile = pack.FileName;
         _settings.GlossaryText = _txtGlossary.Text;
@@ -731,9 +1016,9 @@ public sealed class MainForm : Form
 
         _lblEngineHint.Text = engine switch
         {
-            TranslationEngineType.DeepL => "품질 ★★★★☆ · 속도 0.4~0.9초 · 월 50만자 무료 (한도 초과/오류 시 무료 번역으로 자동 교체)",
-            TranslationEngineType.Gemini => "품질 ★★★★★ · 속도 1~2.5초 · 게임 말투/용어집 최강 (한도 초과/오류 시 자동 교체)",
-            _ => "품질 ★★★☆☆ · 속도 0.3~0.7초 · API 키 없이 무료로 바로 사용 가능"
+            TranslationEngineType.DeepL => "품질 ★★★★☆ · 0.4~0.9초 · 월 50만자 무료 (한도 초과·오류 시 무료 번역 자동 교체)",
+            TranslationEngineType.Gemini => "품질 ★★★★★ · 1~2.5초 · 게임 문맥·용어집 최강 (한도 초과·오류 시 자동 교체)",
+            _ => "품질 ★★★☆☆ · 0.3~0.7초 · API 키 없이 무료로 즉시 사용 가능"
         };
     }
 
@@ -766,7 +1051,7 @@ public sealed class MainForm : Form
         _btnSyncGlossary.Enabled = false;
         var prevText = _btnSyncGlossary.Text;
         _btnSyncGlossary.Text = "받는 중...";
-        SetStatus($"GitHub({_settings.GlossaryRepo})에서 용어집 목록을 가져오는 중...");
+        SetStatus($"GitHub({_settings.GlossaryRepo})에서 용어집 동기화 중...");
 
         try
         {
@@ -774,8 +1059,8 @@ public sealed class MainForm : Form
             RefreshGlossaryDropdown(_settings.SelectedGlossaryFile);
             SaveSettingsFromControls();
             SetStatus(count > 0
-                ? $"GitHub 용어집 {count}개를 성공적으로 받았습니다! 드롭다운에서 게임을 선택하세요."
-                : "GitHub glossaries 폴더에 등록된 .json 용어집이 없습니다.");
+                ? $"GitHub 용어집 {count}개 동기화 완료 · 드롭다운에서 게임을 선택하세요."
+                : "GitHub glossaries 폴더에 등록된 .json 파일이 없습니다.");
         }
         catch (Exception ex)
         {
@@ -801,7 +1086,6 @@ public sealed class MainForm : Form
 
         try
         {
-            // 기존 오버레이가 캡처에 찍히지 않도록 먼저 숨김
             _overlayForm.HideOverlay();
             await Task.Delay(35);
 
@@ -822,7 +1106,7 @@ public sealed class MainForm : Form
 
                 regionBitmap = ScreenCaptureService.CropRegion(capture.Image, selector.SelectedRegion);
                 offset = selector.SelectedRegion.Location;
-                sw.Restart(); // 드래그 대기 시간은 번역 소요 시간에서 제외
+                sw.Restart();
             }
 
             try
@@ -830,26 +1114,25 @@ public sealed class MainForm : Form
                 var targetImage = regionBitmap ?? capture.Image;
 
                 _overlayForm.ShowStatusBanner(capture.MonitorBounds, "화면 글자 인식 및 번역 중...");
-                SetStatus("화면 캡처 완료 — OCR 인식 중...");
+                SetStatus("화면 캡처 완료 · OCR 인식 중...");
 
                 var blocks = await _ocrService.RecognizeBlocksAsync(
                     targetImage,
                     _settings.SourceLanguageTag,
                     _settings.EnableOcrBoost);
+
                 if (blocks.Count == 0)
                 {
                     _overlayForm.ShowStatusBanner(capture.MonitorBounds, "번역할 외국어 텍스트를 찾지 못했습니다. (Alt+T 숨기기)", isError: false, autoHideSeconds: 4);
-                    SetStatus("인식된 외국어 텍스트가 없습니다. OCR 언어 설정을 확인해 주세요.");
+                    SetStatus("인식된 외국어 텍스트가 없습니다. OCR 언어를 확인해 주세요.");
                     return;
                 }
 
-                // 캡처된 대상 이미지에서 각 영역의 실제 배경색/글자색을 초고속 추출 (수 ms)
                 if (_settings.AutoMatchColors)
                 {
                     ColorSamplingService.SampleBlockColors(targetImage, blocks);
                 }
 
-                // 부분 드래그 모드인 경우 전체 모니터 좌표계로 오프셋 보정
                 if (!offset.IsEmpty)
                 {
                     foreach (var b in blocks)
@@ -864,7 +1147,7 @@ public sealed class MainForm : Form
 
                 var packTerms = _glossaryService.LoadTermsForFile(_settings.SelectedGlossaryFile);
 
-                SetStatus($"{blocks.Count}개 영역 인식 완료 — 번역 중...");
+                SetStatus($"{blocks.Count}개 영역 인식 완료 · 번역 중...");
                 var runInfo = await _translationService.TranslateBlocksAsync(blocks, _settings, packTerms);
 
                 sw.Stop();
@@ -884,9 +1167,9 @@ public sealed class MainForm : Form
                     _settings.AutoHideSeconds);
 
                 var statusPrefix = runInfo.UsedFallback && !string.IsNullOrWhiteSpace(runInfo.FallbackNotice)
-                    ? $"자동 교체됨 ({runInfo.FallbackNotice})"
+                    ? $"자동 교체 ({runInfo.FallbackNotice})"
                     : $"완료 [{runInfo.UsedEngineName}]";
-                SetStatus($"{statusPrefix}: {blocks.Count}개 영역 ({sw.Elapsed.TotalSeconds:0.0}초, 캐시 {_translationService.CacheCount}건)");
+                SetStatus($"{statusPrefix} · {blocks.Count}개 영역 ({sw.Elapsed.TotalSeconds:0.0}초, 캐시 {_translationService.CacheCount}건)");
             }
             finally
             {
@@ -913,29 +1196,7 @@ public sealed class MainForm : Form
         }
 
         _lblStatus.Text = text;
-        _lblStatus.ForeColor = isError
-            ? Color.FromArgb(255, 130, 130)
-            : Color.FromArgb(170, 225, 185);
+        _lblStatusDot.ForeColor = isError ? Theme.Danger : Theme.Success;
+        _lblStatus.ForeColor = isError ? Theme.Danger : Theme.TextSecondary;
     }
-
-    private Label MakeLabel(string text, bool topAligned = false) => new()
-    {
-        Text = text,
-        Dock = DockStyle.Fill,
-        AutoSize = true,
-        TextAlign = topAligned ? ContentAlignment.TopLeft : ContentAlignment.MiddleLeft,
-        ForeColor = Color.FromArgb(210, 218, 232),
-        Margin = new Padding(0, topAligned ? S(8) : S(6), S(10), S(6))
-    };
-
-    private TextBox MakeTextBox(bool isPassword, string placeholder) => new()
-    {
-        Dock = DockStyle.Fill,
-        UseSystemPasswordChar = isPassword,
-        BackColor = Color.FromArgb(36, 39, 49),
-        ForeColor = Color.White,
-        BorderStyle = BorderStyle.FixedSingle,
-        PlaceholderText = placeholder,
-        Margin = new Padding(0, S(5), 0, S(5))
-    };
 }
