@@ -17,6 +17,7 @@ public sealed class MainForm : Form
     private readonly TranslationOverlayForm _overlayForm = new();
     private GlobalHotkeyManager? _hotkeyManager;
     private NotifyIcon? _trayIcon;
+    private Icon? _appIcon;
     private bool _isTranslating;
     private bool _allowClose;
 
@@ -37,9 +38,28 @@ public sealed class MainForm : Form
     public MainForm()
     {
         _settings = SettingsService.Load();
+        _appIcon = LoadAppIcon();
+        Icon = _appIcon;
         InitializeUi();
         InitializeTrayIcon();
         LoadSettingsIntoControls();
+    }
+
+    private static Icon LoadAppIcon()
+    {
+        try
+        {
+            using var stream = typeof(MainForm).Assembly
+                .GetManifestResourceStream("GameScreenTranslator.Assets.app.ico");
+            if (stream is not null)
+                return new Icon(stream);
+        }
+        catch
+        {
+            // fallback below
+        }
+
+        return Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application;
     }
 
     protected override void OnHandleCreated(EventArgs e)
@@ -96,6 +116,7 @@ public sealed class MainForm : Form
         _hotkeyManager?.Dispose();
         _overlayForm.Dispose();
         _trayIcon?.Dispose();
+        _appIcon?.Dispose();
         base.OnFormClosing(e);
     }
 
@@ -409,7 +430,7 @@ public sealed class MainForm : Form
 
         _trayIcon = new NotifyIcon
         {
-            Icon = SystemIcons.Application,
+            Icon = _appIcon ?? SystemIcons.Application,
             Text = "GameScreenTranslator (Alt+T 번역 / Alt+C 숨기기)",
             ContextMenuStrip = menu,
             Visible = true
