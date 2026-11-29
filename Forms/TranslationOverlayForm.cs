@@ -87,14 +87,18 @@ public sealed class TranslationOverlayForm : Form
         {
             ConfigureGraphics(g);
 
-            var clampedAlpha = Math.Clamp(backgroundAlpha, 100, 250);
+            // 255(완전 불투명)까지 허용하여 뒤쪽 원문이 비쳐 겹치는 현상 완전 차단
+            var clampedAlpha = Math.Clamp(backgroundAlpha, 180, 255);
+            var placedCards = new List<Rectangle>(blocks.Count);
 
-            foreach (var block in blocks)
+            var orderedBlocks = blocks
+                .Where(b => !string.IsNullOrWhiteSpace(b.TranslatedText))
+                .OrderBy(b => b.Bounds.Top)
+                .ThenBy(b => b.Bounds.Left);
+
+            foreach (var block in orderedBlocks)
             {
-                if (string.IsNullOrWhiteSpace(block.TranslatedText))
-                    continue;
-
-                DrawTranslationCard(g, block, monitorBounds.Size, clampedAlpha, fontScale);
+                DrawTranslationCard(g, block, monitorBounds.Size, clampedAlpha, fontScale, placedCards);
             }
 
             if (!string.IsNullOrWhiteSpace(bannerText))
@@ -132,13 +136,14 @@ public sealed class TranslationOverlayForm : Form
         TextBlockItem block,
         Size screenSize,
         int backgroundAlpha,
-        float fontScale)
+        float fontScale,
+        List<Rectangle> placedCards)
     {
-        const int padX = 8;
-        const int padY = 4;
+        const int padX = 10;
+        const int padY = 6;
 
-        var baseFontSize = Math.Clamp(block.EstimatedFontHeight * 0.78f * fontScale, 11f, 34f);
-        var maxBoxWidth = Math.Min(screenSize.Width - 24, Math.Max(block.Bounds.Width + 48, 180));
+        var baseFontSize = Math.Clamp(block.EstimatedFontHeight * 0.80f * fontScale, 12f, 34f);
+        var maxBoxWidth = Math.Min(screenSize.Width - 24, Math.Max(block.Bounds.Width + 64, 200));
 
         Font? chosenFont = null;
         SizeF textSize = SizeF.Empty;
@@ -151,7 +156,7 @@ public sealed class TranslationOverlayForm : Form
         };
 
         // 폰트 크기를 점진적으로 조절해 원래 영역에 최대한 깔끔하게 맞춤
-        for (float size = baseFontSize; size >= 10f; size -= 1.5f)
+        for (float size = baseFontSize; size >= 11f; size -= 1.5f)
         {
             chosenFont?.Dispose();
             chosenFont = new Font("Malgun Gothic", size, FontStyle.Bold, GraphicsUnit.Pixel);
@@ -159,7 +164,7 @@ public sealed class TranslationOverlayForm : Form
             var measured = g.MeasureString(block.TranslatedText, chosenFont, maxBoxWidth - padX * 2, sf);
             textSize = measured;
 
-            if (measured.Height <= Math.Max(block.Bounds.Height * 1.45f, size * 2.6f))
+            if (measured.Height <= Math.Max(block.Bounds.Height * 1.4f, size * 2.5f))
                 break;
         }
 
@@ -167,22 +172,50 @@ public sealed class TranslationOverlayForm : Form
 
         using (chosenFont)
         {
-            var cardWidth = (int)Math.Ceiling(Math.Max(block.Bounds.Width + padX * 2, textSize.Width + padX * 2));
-            var cardHeight = (int)Math.Ceiling(Math.Max(block.Bounds.Height + padY * 2, textSize.Height + padY * 2));
+            // 원문 바운딩 박스를 여유 있게 덮어 원문 글자가 삐져나오지 않도록 마스킹
+            var cardWidth = (int)Math.Ceiling(Math.Max(block.Bounds.Width + padX * 2 + 6, textSize.Width + padX * 2));
+            var cardHeight = (int)Math.Ceiling(Math.Max(block.Bounds.Height + padY * 2 + 4, textSize.Height + padY * 2));
 
             cardWidth = Math.Min(cardWidth, screenSize.Width - 16);
             cardHeight = Math.Min(cardHeight, screenSize.Height - 16);
 
-            var x = Math.Clamp(block.Bounds.Left - padX, 8, Math.Max(8, screenSize.Width - cardWidth - 8));
-            var y = Math.Clamp(block.Bounds.Top - padY, 8, Math.Max(8, screenSize.Height - cardHeight - 8));
+            var x = Math.Clamp(block.Bounds.Left - padX - 3, 8, Math.Max(8, screenSize.Width - cardWidth - 8));
+            var y = Math.Clamp(block.Bounds.Top - padY - 2, 8, Math.Max(8, screenSize.Height - cardHeight - 8));
 
             var cardRect = new Rectangle(x, y, cardWidth, cardHeight);
-            var textRect = new RectangleF(x + padX, y + padY, cardWidth - padX * 2, cardHeight - padY * 2);
+
+            // 이미 배치된 번역 카드와 겹치면 살짝 아래로 밀어 카드 간 글자 겹침 방지
+            for (int iter = 0; iter < 5; iter++)
+            {
+                bool shifted = false;
+                foreach (var existing in placedCards)
+                {
+                    if (cardRect.IntersectsWith(existing))
+                    {
+                        var newY = existing.Bottom + 4;
+                        if (newY + cardRect.Height <= screenSize.Height - 8)
+                        {
+                            cardRect.Y = newY;
+                            shifted = true;
+                        }
+                    }
+                }
+                if (!shifted)
+                    break;
+            }
+
+            placedCards.Add(cardRect);
+
+            var textRect = new RectangleF(
+                cardRect.X + padX,
+                cardRect.Y + padY,
+                cardRect.Width - padX * 2,
+                cardRect.Height - padY * 2);
 
             using var path = CreateRoundedRect(cardRect, 7);
-            using var bgBrush = new SolidBrush(Color.FromArgb(backgroundAlpha, 16, 18, 26));
-            using var borderPen = new Pen(Color.FromArgb(Math.Min(255, backgroundAlpha), 90, 140, 230), 1.2f);
-            using var textBrush = new SolidBrush(Color.FromArgb(255, 248, 250, 252));
+            using var bgBrush = new SolidBrush(Color.FromArgb(backgroundAlpha, 15, 18, 26));
+            using var borderPen = new Pen(Color.FromArgb(Math.Min(255, backgroundAlpha), 82, 136, 232), 1.3f);
+            using var textBrush = new SolidBrush(Color.FromArgb(255, 255, 255, 255));
 
             g.FillPath(bgBrush, path);
             g.DrawPath(borderPen, path);

@@ -19,6 +19,7 @@ public sealed class MainForm : Form
     private NotifyIcon? _trayIcon;
     private Icon? _appIcon;
     private bool _isTranslating;
+    private bool _isLoadingSettings;
     private bool _allowClose;
 
     private ComboBox _cboEngine = null!;
@@ -78,7 +79,7 @@ public sealed class MainForm : Form
         }
         else
         {
-            SetStatus("대기 중 — 게임 화면에서 Alt+T(전체 번역) / Alt+C(오버레이 숨기기)");
+            SetStatus("대기 중 — 게임 화면에서 Alt+T (번역 표시 / 숨기기 토글)");
         }
     }
 
@@ -89,7 +90,15 @@ public sealed class MainForm : Form
             int id = m.WParam.ToInt32();
             if (id == HotkeyTranslateId)
             {
-                _ = TranslateActiveScreenAsync();
+                if (_overlayForm.Visible && !_isTranslating)
+                {
+                    _overlayForm.HideOverlay();
+                    SetStatus("오버레이를 숨겼습니다. (Alt+T로 다시 번역)");
+                }
+                else
+                {
+                    _ = TranslateActiveScreenAsync();
+                }
                 return;
             }
             if (id == HotkeyHideId)
@@ -159,7 +168,7 @@ public sealed class MainForm : Form
         // 0: 헤더
         var header = new Label
         {
-            Text = "단축키:  Alt + T (화면 전체 번역)   |   Alt + C (오버레이 숨기기)",
+            Text = "단축키:  Alt + T  (화면 번역 ↔ 숨기기 토글)   |   Alt + C (강제 숨기기)",
             Dock = DockStyle.Fill,
             MinimumSize = new Size(0, S(38)),
             Padding = new Padding(S(10), S(8), S(10), S(8)),
@@ -271,8 +280,8 @@ public sealed class MainForm : Form
         _trkOpacity = new TrackBar
         {
             Dock = DockStyle.Fill,
-            Minimum = 110,
-            Maximum = 245,
+            Minimum = 180,
+            Maximum = 255,
             TickFrequency = 15,
             AutoSize = false,
             Height = S(32)
@@ -472,37 +481,50 @@ public sealed class MainForm : Form
 
     private void LoadSettingsIntoControls()
     {
-        _cboEngine.SelectedIndex = (int)_settings.Engine;
-        _txtDeepLKey.Text = _settings.DeepLApiKey;
-        _txtGeminiKey.Text = _settings.GeminiApiKey;
-        _txtGeminiModel.Text = string.IsNullOrWhiteSpace(_settings.GeminiModel)
-            ? "gemini-2.5-flash"
-            : _settings.GeminiModel;
-
-        if (_cboSourceLang.Items.Count > 0)
+        _isLoadingSettings = true;
+        try
         {
-            var matched = _cboSourceLang.Items
-                .OfType<OcrLanguageOption>()
-                .FirstOrDefault(x => x.LanguageTag.Equals(_settings.SourceLanguageTag, StringComparison.OrdinalIgnoreCase))
-                ?? _cboSourceLang.Items
+            _cboEngine.SelectedIndex = (int)_settings.Engine;
+            _txtDeepLKey.Text = _settings.DeepLApiKey;
+            _txtGeminiKey.Text = _settings.GeminiApiKey;
+            _txtGeminiModel.Text = string.IsNullOrWhiteSpace(_settings.GeminiModel)
+                ? "gemini-2.5-flash"
+                : _settings.GeminiModel;
+
+            if (_cboSourceLang.Items.Count > 0)
+            {
+                var matched = _cboSourceLang.Items
                     .OfType<OcrLanguageOption>()
-                    .FirstOrDefault(x => x.LanguageTag.StartsWith("en", StringComparison.OrdinalIgnoreCase))
-                ?? (OcrLanguageOption)_cboSourceLang.Items[0]!;
+                    .FirstOrDefault(x => x.LanguageTag.Equals(_settings.SourceLanguageTag, StringComparison.OrdinalIgnoreCase))
+                    ?? _cboSourceLang.Items
+                        .OfType<OcrLanguageOption>()
+                        .FirstOrDefault(x => x.LanguageTag.StartsWith("en", StringComparison.OrdinalIgnoreCase))
+                    ?? (OcrLanguageOption)_cboSourceLang.Items[0]!;
 
-            _cboSourceLang.SelectedItem = matched;
+                _cboSourceLang.SelectedItem = matched;
+            }
+
+            // 이전 버전 버그로 180 미만(예: 43%)으로 저장된 경우 100%(255)로 자동 교정
+            var alpha = _settings.OverlayBackgroundAlpha < 180 ? 255 : _settings.OverlayBackgroundAlpha;
+            _trkOpacity.Value = Math.Clamp(alpha, _trkOpacity.Minimum, _trkOpacity.Maximum);
+            _lblOpacityVal.Text = $"{(int)Math.Round(_trkOpacity.Value / 255.0 * 100)}%";
+            _numFontScale.Value = Math.Clamp((decimal)_settings.FontScale, _numFontScale.Minimum, _numFontScale.Maximum);
+            _numAutoHide.Value = Math.Clamp(_settings.AutoHideSeconds, (int)_numAutoHide.Minimum, (int)_numAutoHide.Maximum);
+            _txtGlossary.Text = _settings.GlossaryText;
+
+            UpdateApiFieldStates();
         }
-
-        _trkOpacity.Value = Math.Clamp(_settings.OverlayBackgroundAlpha, _trkOpacity.Minimum, _trkOpacity.Maximum);
-        _lblOpacityVal.Text = $"{(int)(_trkOpacity.Value / 255.0 * 100)}%";
-        _numFontScale.Value = Math.Clamp((decimal)_settings.FontScale, _numFontScale.Minimum, _numFontScale.Maximum);
-        _numAutoHide.Value = Math.Clamp(_settings.AutoHideSeconds, (int)_numAutoHide.Minimum, (int)_numAutoHide.Maximum);
-        _txtGlossary.Text = _settings.GlossaryText;
-
-        UpdateApiFieldStates();
+        finally
+        {
+            _isLoadingSettings = false;
+        }
     }
 
     private void SaveSettingsFromControls()
     {
+        if (_isLoadingSettings)
+            return;
+
         _settings.Engine = (TranslationEngineType)Math.Max(0, _cboEngine.SelectedIndex);
         _settings.DeepLApiKey = _txtDeepLKey.Text.Trim();
         _settings.GeminiApiKey = _txtGeminiKey.Text.Trim();
@@ -569,8 +591,8 @@ public sealed class MainForm : Form
 
             sw.Stop();
             var banner = runInfo.UsedFallback && !string.IsNullOrWhiteSpace(runInfo.FallbackNotice)
-                ? $"{runInfo.FallbackNotice} ({blocks.Count}개 · {sw.Elapsed.TotalSeconds:0.0}초)  |  Alt+C 숨기기"
-                : $"번역 완료 [{runInfo.UsedEngineName}] ({blocks.Count}개 · {sw.Elapsed.TotalSeconds:0.0}초)  |  Alt+T 다시 · Alt+C 숨기기";
+                ? $"{runInfo.FallbackNotice} ({blocks.Count}개 · {sw.Elapsed.TotalSeconds:0.0}초)  |  Alt+T 숨기기"
+                : $"번역 완료 [{runInfo.UsedEngineName}] ({blocks.Count}개 · {sw.Elapsed.TotalSeconds:0.0}초)  |  Alt+T 숨기기";
 
             _overlayForm.ShowTranslations(
                 capture.MonitorBounds,

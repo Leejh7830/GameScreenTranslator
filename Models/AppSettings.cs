@@ -14,7 +14,7 @@ public sealed class AppSettings
     public string GeminiApiKey { get; set; } = string.Empty;
     public string GeminiModel { get; set; } = "gemini-2.5-flash";
     public string SourceLanguageTag { get; set; } = "en-US";
-    public int OverlayBackgroundAlpha { get; set; } = 215;
+    public int OverlayBackgroundAlpha { get; set; } = 255; // 255 = 완전 불투명(원문 겹침 방지)
     public float FontScale { get; set; } = 1.0f;
     public int AutoHideSeconds { get; set; } = 0; // 0 = 수동 숨기기 (Alt+C 또는 재번역)
     public string GlossaryText { get; set; } = string.Empty; // 한 줄에 "원문=번역" 형식
