@@ -24,9 +24,12 @@ public sealed class AppSettings
     public int OverlayBackgroundAlpha { get; set; } = 255; // 255 = 완전 불투명(원문 겹침 방지)
     public bool AutoMatchColors { get; set; } = true; // 원본 배경색/글자색 자동 매칭
     public bool AutoHideTopBanner { get; set; } = true; // 상단 안내 배너 2.5초 후 자동 숨김
+    public bool EnableOcrBoost { get; set; } = true; // OCR 2배 확대 + 대비 강화 전처리
     public string OverlayFontFamily { get; set; } = "Malgun Gothic";
     public float FontScale { get; set; } = 1.0f;
-    public int AutoHideSeconds { get; set; } = 0; // 0 = 수동 숨기기 (Alt+C 또는 재번역)
+    public int AutoHideSeconds { get; set; } = 0; // 0 = 수동 숨기기 (Alt+T 토글)
+    public string GlossaryRepo { get; set; } = "Leejh7830/GameScreenTranslator";
+    public string SelectedGlossaryFile { get; set; } = string.Empty; // 빈 문자열 = 사용 안 함
     public string GlossaryText { get; set; } = string.Empty; // 한 줄에 "원문=번역" 형식
 
     public Dictionary<string, string> ParseGlossary()

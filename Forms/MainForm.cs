@@ -13,6 +13,7 @@ public sealed class MainForm : Form
 
     private readonly AppSettings _settings;
     private readonly WindowsOcrService _ocrService = new();
+    private readonly GlossaryPackService _glossaryService = new();
     private readonly CachedTranslationService _translationService = new();
     private readonly TranslationOverlayForm _overlayForm = new();
     private GlobalHotkeyManager? _hotkeyManager;
@@ -30,12 +31,15 @@ public sealed class MainForm : Form
     private TextBox _txtGeminiKey = null!;
     private TextBox _txtGeminiModel = null!;
     private ComboBox _cboSourceLang = null!;
+    private CheckBox _chkOcrBoost = null!;
     private TrackBar _trkOpacity = null!;
     private Label _lblOpacityVal = null!;
     private NumericUpDown _numFontScale = null!;
     private NumericUpDown _numAutoHide = null!;
     private ComboBox _cboFontFamily = null!;
     private CheckBox _chkAutoColor = null!;
+    private ComboBox _cboGlossaryPack = null!;
+    private Button _btnSyncGlossary = null!;
     private TextBox _txtGlossary = null!;
     private Label _lblStatus = null!;
     private Button _btnTranslateNow = null!;
@@ -140,8 +144,8 @@ public sealed class MainForm : Form
     {
         AutoScaleMode = AutoScaleMode.None; // 수동 LogicalToDeviceUnits(DeviceDpi)로 정밀 스케일링
         Text = "GameScreenTranslator — 스팀 게임 전체화면 번역기";
-        ClientSize = new Size(S(740), S(740));
-        MinimumSize = new Size(S(680), S(680));
+        ClientSize = new Size(S(760), S(780));
+        MinimumSize = new Size(S(700), S(720));
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(24, 26, 33);
         ForeColor = Color.FromArgb(238, 242, 248);
@@ -152,7 +156,7 @@ public sealed class MainForm : Form
             Dock = DockStyle.Fill,
             Padding = new Padding(S(20), S(16), S(20), S(16)),
             ColumnCount = 2,
-            RowCount = 13
+            RowCount = 14
         };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(175)));
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -163,13 +167,14 @@ public sealed class MainForm : Form
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 3: DeepL
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 4: Gemini Key
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 5: Gemini Model
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 6: OCR 언어
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 6: OCR 언어 & OCR 부스터
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 7: 투명도
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 8: 배율/자동숨김
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 9: 폰트 & 원본색 매칭
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));  // 10: 용어집
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 11: 액션 버튼
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 12: 상태바
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 10: GitHub 게임 용어집
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));  // 11: 수동 추가 용어집
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 12: 액션 버튼
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 13: 상태바
 
         // 0: 헤더
         var header = new Label
@@ -296,8 +301,19 @@ public sealed class MainForm : Form
         _txtGeminiModel.Leave += (_, _) => SaveSettingsFromControls();
         root.Controls.Add(_txtGeminiModel, 1, 5);
 
-        // 6: OCR 원문 언어
+        // 6: OCR 원문 언어 & 인식률 부스터
         root.Controls.Add(MakeLabel("게임 원문 언어 (OCR)"), 0, 6);
+        var ocrPanel = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            ColumnCount = 2,
+            RowCount = 1,
+            Margin = new Padding(0, S(5), 0, S(5))
+        };
+        ocrPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        ocrPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+
         _cboSourceLang = new ComboBox
         {
             Dock = DockStyle.Fill,
@@ -305,14 +321,27 @@ public sealed class MainForm : Form
             FlatStyle = FlatStyle.Flat,
             BackColor = Color.FromArgb(36, 39, 49),
             ForeColor = Color.White,
-            Margin = new Padding(0, S(5), 0, S(5))
+            Margin = new Padding(0, 0, S(12), 0)
         };
         foreach (var lang in WindowsOcrService.GetAvailableLanguages())
         {
             _cboSourceLang.Items.Add(lang);
         }
         _cboSourceLang.SelectedIndexChanged += (_, _) => SaveSettingsFromControls();
-        root.Controls.Add(_cboSourceLang, 1, 6);
+
+        _chkOcrBoost = new CheckBox
+        {
+            Text = "OCR 인식률 부스터 (2배·대비)",
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            ForeColor = Color.FromArgb(215, 226, 244),
+            Margin = new Padding(0, S(3), 0, 0)
+        };
+        _chkOcrBoost.CheckedChanged += (_, _) => SaveSettingsFromControls();
+
+        ocrPanel.Controls.Add(_cboSourceLang, 0, 0);
+        ocrPanel.Controls.Add(_chkOcrBoost, 1, 0);
+        root.Controls.Add(ocrPanel, 1, 6);
 
         // 7: 배경 불투명도
         root.Controls.Add(MakeLabel("오버레이 배경 진하기"), 0, 7);
@@ -443,13 +472,54 @@ public sealed class MainForm : Form
         stylePanel.Controls.Add(_chkAutoColor, 1, 0);
         root.Controls.Add(stylePanel, 1, 9);
 
-        // 10: 게임 용어집
-        root.Controls.Add(MakeLabel("게임 용어집\n(한 줄에 원문=번역)", topAligned: true), 0, 10);
+        // 10: GitHub 게임 용어집 선택 + 원클릭 다운로드
+        root.Controls.Add(MakeLabel("게임 용어집 (GitHub)"), 0, 10);
+        var packPanel = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            ColumnCount = 2,
+            RowCount = 1,
+            Margin = new Padding(0, S(5), 0, S(5))
+        };
+        packPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 65));
+        packPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 35));
+
+        _cboGlossaryPack = new ComboBox
+        {
+            Dock = DockStyle.Fill,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Color.FromArgb(36, 39, 49),
+            ForeColor = Color.White,
+            Margin = new Padding(0, 0, S(10), 0)
+        };
+        _cboGlossaryPack.SelectedIndexChanged += (_, _) => SaveSettingsFromControls();
+
+        _btnSyncGlossary = new Button
+        {
+            Text = "GitHub 용어집 받기",
+            Dock = DockStyle.Fill,
+            Height = S(30),
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Color.FromArgb(46, 92, 168),
+            ForeColor = Color.White,
+            Margin = new Padding(0)
+        };
+        _btnSyncGlossary.FlatAppearance.BorderSize = 0;
+        _btnSyncGlossary.Click += async (_, _) => await SyncGlossariesFromGitHubAsync();
+
+        packPanel.Controls.Add(_cboGlossaryPack, 0, 0);
+        packPanel.Controls.Add(_btnSyncGlossary, 1, 0);
+        root.Controls.Add(packPanel, 1, 10);
+
+        // 11: 수동 추가 용어집
+        root.Controls.Add(MakeLabel("추가 용어집 (선택)\n(한 줄에 원문=번역)", topAligned: true), 0, 11);
         _txtGlossary = new TextBox
         {
             Dock = DockStyle.Fill,
             Multiline = true,
-            MinimumSize = new Size(0, S(96)),
+            MinimumSize = new Size(0, S(86)),
             ScrollBars = ScrollBars.Vertical,
             BackColor = Color.FromArgb(36, 39, 49),
             ForeColor = Color.White,
@@ -458,9 +528,9 @@ public sealed class MainForm : Form
             PlaceholderText = "예시:\nBonfire=화톳불\nEstus Flask=에스트 병"
         };
         _txtGlossary.Leave += (_, _) => SaveSettingsFromControls();
-        root.Controls.Add(_txtGlossary, 1, 10);
+        root.Controls.Add(_txtGlossary, 1, 11);
 
-        // 11: 액션 버튼 (비율 기반 3열 배치로 글자 잘림 방지)
+        // 12: 액션 버튼 (비율 기반 3열 배치로 글자 잘림 방지)
         var btnPanel = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -524,10 +594,10 @@ public sealed class MainForm : Form
         btnPanel.Controls.Add(_btnTranslateNow, 0, 0);
         btnPanel.Controls.Add(_btnHideOverlay, 1, 0);
         btnPanel.Controls.Add(btnClearCache, 2, 0);
-        root.Controls.Add(btnPanel, 0, 11);
+        root.Controls.Add(btnPanel, 0, 12);
         root.SetColumnSpan(btnPanel, 2);
 
-        // 12: 상태바
+        // 13: 상태바
         _lblStatus = new Label
         {
             Dock = DockStyle.Fill,
@@ -538,7 +608,7 @@ public sealed class MainForm : Form
             Padding = new Padding(S(10), S(6), S(10), S(6)),
             TextAlign = ContentAlignment.MiddleLeft
         };
-        root.Controls.Add(_lblStatus, 0, 12);
+        root.Controls.Add(_lblStatus, 0, 13);
         root.SetColumnSpan(_lblStatus, 2);
 
         Controls.Add(root);
@@ -607,9 +677,11 @@ public sealed class MainForm : Form
             _lblOpacityVal.Text = $"{(int)Math.Round(_trkOpacity.Value / 255.0 * 100)}%";
             _numFontScale.Value = Math.Clamp((decimal)_settings.FontScale, _numFontScale.Minimum, _numFontScale.Maximum);
             _numAutoHide.Value = Math.Clamp(_settings.AutoHideSeconds, (int)_numAutoHide.Minimum, (int)_numAutoHide.Maximum);
+            _chkOcrBoost.Checked = _settings.EnableOcrBoost;
             var fontIdx = _cboFontFamily.Items.IndexOf(_settings.OverlayFontFamily);
             _cboFontFamily.SelectedIndex = fontIdx >= 0 ? fontIdx : 0;
             _chkAutoColor.Checked = _settings.AutoMatchColors;
+            RefreshGlossaryDropdown(_settings.SelectedGlossaryFile);
             _txtGlossary.Text = _settings.GlossaryText;
 
             UpdateApiFieldStates();
@@ -640,8 +712,11 @@ public sealed class MainForm : Form
         _settings.OverlayBackgroundAlpha = _trkOpacity.Value;
         _settings.FontScale = (float)_numFontScale.Value;
         _settings.AutoHideSeconds = (int)_numAutoHide.Value;
+        _settings.EnableOcrBoost = _chkOcrBoost.Checked;
         _settings.OverlayFontFamily = _cboFontFamily.SelectedItem?.ToString() ?? "Malgun Gothic";
         _settings.AutoMatchColors = _chkAutoColor.Checked;
+        if (_cboGlossaryPack.SelectedItem is GlossaryPack pack)
+            _settings.SelectedGlossaryFile = pack.FileName;
         _settings.GlossaryText = _txtGlossary.Text;
 
         SettingsService.Save(_settings);
@@ -660,6 +735,57 @@ public sealed class MainForm : Form
             TranslationEngineType.Gemini => "품질 ★★★★★ · 속도 1~2.5초 · 게임 말투/용어집 최강 (한도 초과/오류 시 자동 교체)",
             _ => "품질 ★★★☆☆ · 속도 0.3~0.7초 · API 키 없이 무료로 바로 사용 가능"
         };
+    }
+
+    private void RefreshGlossaryDropdown(string? selectedFileName)
+    {
+        var prevLoading = _isLoadingSettings;
+        _isLoadingSettings = true;
+        try
+        {
+            var packs = _glossaryService.LoadLocalPacks();
+            _cboGlossaryPack.Items.Clear();
+            foreach (var p in packs)
+                _cboGlossaryPack.Items.Add(p);
+
+            var matched = packs.FirstOrDefault(p =>
+                !string.IsNullOrEmpty(selectedFileName)
+                && p.FileName.Equals(selectedFileName, StringComparison.OrdinalIgnoreCase))
+                ?? packs[0];
+
+            _cboGlossaryPack.SelectedItem = matched;
+        }
+        finally
+        {
+            _isLoadingSettings = prevLoading;
+        }
+    }
+
+    private async Task SyncGlossariesFromGitHubAsync()
+    {
+        _btnSyncGlossary.Enabled = false;
+        var prevText = _btnSyncGlossary.Text;
+        _btnSyncGlossary.Text = "받는 중...";
+        SetStatus($"GitHub({_settings.GlossaryRepo})에서 용어집 목록을 가져오는 중...");
+
+        try
+        {
+            var count = await _glossaryService.DownloadFromGitHubAsync(_settings.GlossaryRepo);
+            RefreshGlossaryDropdown(_settings.SelectedGlossaryFile);
+            SaveSettingsFromControls();
+            SetStatus(count > 0
+                ? $"GitHub 용어집 {count}개를 성공적으로 받았습니다! 드롭다운에서 게임을 선택하세요."
+                : "GitHub glossaries 폴더에 등록된 .json 용어집이 없습니다.");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"용어집 다운로드 실패: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            _btnSyncGlossary.Text = prevText;
+            _btnSyncGlossary.Enabled = true;
+        }
     }
 
     private async Task TranslateActiveScreenAsync()
@@ -706,7 +832,10 @@ public sealed class MainForm : Form
                 _overlayForm.ShowStatusBanner(capture.MonitorBounds, "화면 글자 인식 및 번역 중...");
                 SetStatus("화면 캡처 완료 — OCR 인식 중...");
 
-                var blocks = await _ocrService.RecognizeBlocksAsync(targetImage, _settings.SourceLanguageTag);
+                var blocks = await _ocrService.RecognizeBlocksAsync(
+                    targetImage,
+                    _settings.SourceLanguageTag,
+                    _settings.EnableOcrBoost);
                 if (blocks.Count == 0)
                 {
                     _overlayForm.ShowStatusBanner(capture.MonitorBounds, "번역할 외국어 텍스트를 찾지 못했습니다. (Alt+T 숨기기)", isError: false, autoHideSeconds: 4);
@@ -733,8 +862,10 @@ public sealed class MainForm : Form
                     }
                 }
 
+                var packTerms = _glossaryService.LoadTermsForFile(_settings.SelectedGlossaryFile);
+
                 SetStatus($"{blocks.Count}개 영역 인식 완료 — 번역 중...");
-                var runInfo = await _translationService.TranslateBlocksAsync(blocks, _settings);
+                var runInfo = await _translationService.TranslateBlocksAsync(blocks, _settings, packTerms);
 
                 sw.Stop();
                 var banner = runInfo.UsedFallback && !string.IsNullOrWhiteSpace(runInfo.FallbackNotice)

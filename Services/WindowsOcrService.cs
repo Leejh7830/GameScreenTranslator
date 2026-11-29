@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Text;
 using GameScreenTranslator.Models;
@@ -22,21 +23,86 @@ public sealed class WindowsOcrService
             .ToList();
     }
 
-    public async Task<List<TextBlockItem>> RecognizeBlocksAsync(Bitmap screenshot, string languageTag)
+    public async Task<List<TextBlockItem>> RecognizeBlocksAsync(
+        Bitmap screenshot,
+        string languageTag,
+        bool enableOcrBoost = true)
     {
         var engine = CreateEngine(languageTag);
         if (engine is null)
             throw new InvalidOperationException(
                 $"Windows OCR 언어({languageTag})를 초기화할 수 없습니다. Windows 설정 > 시간 및 언어에서 해당 언어 팩을 설치해 주세요.");
 
-        using var softwareBitmap = await ConvertToSoftwareBitmapAsync(screenshot).ConfigureAwait(false);
-        var ocrResult = await engine.RecognizeAsync(softwareBitmap);
+        float scale = 1.0f;
+        Bitmap? boostedBitmap = null;
 
-        var rawLines = ExtractLines(ocrResult);
-        var isCjk = languageTag.StartsWith("ja", StringComparison.OrdinalIgnoreCase)
-                    || languageTag.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+        try
+        {
+            Bitmap ocrInput = screenshot;
+            if (enableOcrBoost)
+            {
+                (boostedBitmap, scale) = CreateBoostedBitmap(screenshot);
+                ocrInput = boostedBitmap;
+            }
 
-        return ClusterLinesIntoBlocks(rawLines, isCjk);
+            using var softwareBitmap = await ConvertToSoftwareBitmapAsync(ocrInput).ConfigureAwait(false);
+            var ocrResult = await engine.RecognizeAsync(softwareBitmap);
+
+            var rawLines = ExtractLines(ocrResult, scale);
+            var isCjk = languageTag.StartsWith("ja", StringComparison.OrdinalIgnoreCase)
+                        || languageTag.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+
+            return ClusterLinesIntoBlocks(rawLines, isCjk);
+        }
+        finally
+        {
+            boostedBitmap?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// 작은 게임 폰트 인식률을 높이기 위해 최대 3840px 상한 내에서 최대 2배 확대 + 대비(Contrast) 강화를 적용합니다.
+    /// </summary>
+    private static (Bitmap Boosted, float Scale) CreateBoostedBitmap(Bitmap source)
+    {
+        const float maxDimension = 3840f;
+        var longest = Math.Max(source.Width, source.Height);
+        var scale = Math.Min(2.0f, maxDimension / Math.Max(1, longest));
+        if (scale < 1.15f)
+            scale = 1.0f;
+
+        var newW = Math.Max(1, (int)Math.Round(source.Width * scale));
+        var newH = Math.Max(1, (int)Math.Round(source.Height * scale));
+
+        var dst = new Bitmap(newW, newH, PixelFormat.Format32bppArgb);
+        using var g = Graphics.FromImage(dst);
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.SmoothingMode = SmoothingMode.HighQuality;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+
+        // 은은한 대비 강화 (1.22x)로 어두운 게임 배경 위 얇은 글씨 획을 또렷하게 보정
+        const float contrast = 1.22f;
+        const float t = (1.0f - contrast) * 0.5f;
+        var colorMatrix = new ColorMatrix(new[]
+        {
+            new[] { contrast, 0f, 0f, 0f, 0f },
+            new[] { 0f, contrast, 0f, 0f, 0f },
+            new[] { 0f, 0f, contrast, 0f, 0f },
+            new[] { 0f, 0f, 0f, 1f, 0f },
+            new[] { t, t, t, 0f, 1f }
+        });
+
+        using var attrs = new ImageAttributes();
+        attrs.SetColorMatrix(colorMatrix);
+
+        g.DrawImage(
+            source,
+            new Rectangle(0, 0, newW, newH),
+            0, 0, source.Width, source.Height,
+            GraphicsUnit.Pixel,
+            attrs);
+
+        return (dst, scale);
     }
 
     private static OcrEngine? CreateEngine(string languageTag)
@@ -83,9 +149,10 @@ public sealed class WindowsOcrService
         public float LineHeight { get; init; }
     }
 
-    private static List<RawOcrLine> ExtractLines(OcrResult result)
+    private static List<RawOcrLine> ExtractLines(OcrResult result, float scale)
     {
         var list = new List<RawOcrLine>();
+        var invScale = 1.0 / Math.Max(0.1f, scale);
 
         foreach (var line in result.Lines)
         {
@@ -108,18 +175,21 @@ public sealed class WindowsOcrService
                 if (r.Y + r.Height > maxY) maxY = r.Y + r.Height;
             }
 
-            var width = Math.Max(1, (int)Math.Ceiling(maxX - minX));
-            var height = Math.Max(1, (int)Math.Ceiling(maxY - minY));
+            // 업스케일된 좌표를 원래 모니터 좌표계로 정확히 역변환
+            var origX = (int)Math.Floor(minX * invScale);
+            var origY = (int)Math.Floor(minY * invScale);
+            var origW = Math.Max(1, (int)Math.Ceiling((maxX - minX) * invScale));
+            var origH = Math.Max(1, (int)Math.Ceiling((maxY - minY) * invScale));
 
             // 너무 작아 노이즈일 가능성이 높은 영역은 제외
-            if (height < 8 || width < 8)
+            if (origH < 8 || origW < 8)
                 continue;
 
             list.Add(new RawOcrLine
             {
-                Bounds = new Rectangle((int)Math.Floor(minX), (int)Math.Floor(minY), width, height),
+                Bounds = new Rectangle(origX, origY, origW, origH),
                 Text = text,
-                LineHeight = height
+                LineHeight = origH
             });
         }
 
