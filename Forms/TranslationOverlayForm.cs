@@ -25,6 +25,14 @@ public sealed class TranslationOverlayForm : Form
     private const int UlwAlpha = 0x00000002;
 
     private readonly System.Windows.Forms.Timer _autoHideTimer;
+    private readonly System.Windows.Forms.Timer _bannerHideTimer;
+
+    private Rectangle _lastMonitorBounds;
+    private IReadOnlyList<TextBlockItem>? _lastBlocks;
+    private int _lastBgAlpha;
+    private float _lastFontScale;
+    private bool _lastAutoMatchColors;
+    private string _lastFontFamily = "Malgun Gothic";
 
     public TranslationOverlayForm()
     {
@@ -38,6 +46,25 @@ public sealed class TranslationOverlayForm : Form
         {
             _autoHideTimer.Stop();
             HideOverlay();
+        };
+
+        _bannerHideTimer = new System.Windows.Forms.Timer { Interval = 2500 };
+        _bannerHideTimer.Tick += (_, _) =>
+        {
+            _bannerHideTimer.Stop();
+            if (!Visible || _lastBlocks is null)
+                return;
+
+            using var cleanCanvas = RenderOverlayBitmap(
+                _lastMonitorBounds.Size,
+                _lastBlocks,
+                _lastBgAlpha,
+                _lastFontScale,
+                _lastAutoMatchColors,
+                _lastFontFamily,
+                bannerText: null);
+
+            ApplyLayeredBitmap(cleanCanvas, _lastMonitorBounds);
         };
     }
 
@@ -56,6 +83,8 @@ public sealed class TranslationOverlayForm : Form
     public void ShowStatusBanner(Rectangle monitorBounds, string message, bool isError = false, int autoHideSeconds = 0)
     {
         _autoHideTimer.Stop();
+        _bannerHideTimer.Stop();
+        _lastBlocks = null;
         Bounds = monitorBounds;
         if (!Visible)
             Show();
@@ -84,9 +113,19 @@ public sealed class TranslationOverlayForm : Form
         bool autoMatchColors,
         string fontFamily,
         string? bannerText,
+        bool autoHideTopBanner,
         int autoHideSeconds)
     {
         _autoHideTimer.Stop();
+        _bannerHideTimer.Stop();
+
+        _lastMonitorBounds = monitorBounds;
+        _lastBlocks = blocks;
+        _lastBgAlpha = backgroundAlpha;
+        _lastFontScale = fontScale;
+        _lastAutoMatchColors = autoMatchColors;
+        _lastFontFamily = fontFamily;
+
         Bounds = monitorBounds;
         if (!Visible)
             Show();
@@ -101,6 +140,11 @@ public sealed class TranslationOverlayForm : Form
             bannerText);
 
         ApplyLayeredBitmap(canvas, monitorBounds);
+
+        if (autoHideTopBanner && !string.IsNullOrWhiteSpace(bannerText))
+        {
+            _bannerHideTimer.Start();
+        }
 
         if (autoHideSeconds > 0)
         {
@@ -149,6 +193,8 @@ public sealed class TranslationOverlayForm : Form
     public void HideOverlay()
     {
         _autoHideTimer.Stop();
+        _bannerHideTimer.Stop();
+        _lastBlocks = null;
         if (Visible)
             Hide();
     }
@@ -373,7 +419,10 @@ public sealed class TranslationOverlayForm : Form
     protected override void Dispose(bool disposing)
     {
         if (disposing)
+        {
             _autoHideTimer.Dispose();
+            _bannerHideTimer.Dispose();
+        }
         base.Dispose(disposing);
     }
 

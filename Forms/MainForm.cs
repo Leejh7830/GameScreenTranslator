@@ -22,6 +22,8 @@ public sealed class MainForm : Form
     private bool _isLoadingSettings;
     private bool _allowClose;
 
+    private ComboBox _cboCaptureMode = null!;
+    private CheckBox _chkAutoHideBanner = null!;
     private ComboBox _cboEngine = null!;
     private Label _lblEngineHint = null!;
     private TextBox _txtDeepLKey = null!;
@@ -138,8 +140,8 @@ public sealed class MainForm : Form
     {
         AutoScaleMode = AutoScaleMode.None; // 수동 LogicalToDeviceUnits(DeviceDpi)로 정밀 스케일링
         Text = "GameScreenTranslator — 스팀 게임 전체화면 번역기";
-        ClientSize = new Size(S(740), S(700));
-        MinimumSize = new Size(S(680), S(640));
+        ClientSize = new Size(S(740), S(740));
+        MinimumSize = new Size(S(680), S(680));
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(24, 26, 33);
         ForeColor = Color.FromArgb(238, 242, 248);
@@ -150,23 +152,24 @@ public sealed class MainForm : Form
             Dock = DockStyle.Fill,
             Padding = new Padding(S(20), S(16), S(20), S(16)),
             ColumnCount = 2,
-            RowCount = 12
+            RowCount = 13
         };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(175)));
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 0: 헤더
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 1: 엔진
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 2: DeepL
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 3: Gemini Key
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 4: Gemini Model
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 5: OCR 언어
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 6: 투명도
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 7: 배율/자동숨김
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 8: 폰트 & 원본색 매칭
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));  // 9: 용어집
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 10: 액션 버튼
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 11: 상태바
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 1: Alt+T 번역 모드 & 배너 숨김
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 2: 엔진
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 3: DeepL
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 4: Gemini Key
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 5: Gemini Model
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 6: OCR 언어
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 7: 투명도
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 8: 배율/자동숨김
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 9: 폰트 & 원본색 매칭
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));  // 10: 용어집
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 11: 액션 버튼
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 12: 상태바
 
         // 0: 헤더
         var header = new Label
@@ -184,8 +187,51 @@ public sealed class MainForm : Form
         root.Controls.Add(header, 0, 0);
         root.SetColumnSpan(header, 2);
 
-        // 1: 번역 엔진 + 자동 폴백 한 줄 설명
-        root.Controls.Add(MakeLabel("번역 엔진", topAligned: true), 0, 1);
+        // 1: Alt+T 번역 모드 & 상단 배너 자동 숨김
+        root.Controls.Add(MakeLabel("Alt+T 번역 모드"), 0, 1);
+        var modePanel = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            ColumnCount = 2,
+            RowCount = 1,
+            Margin = new Padding(0, S(5), 0, S(5))
+        };
+        modePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        modePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+
+        _cboCaptureMode = new ComboBox
+        {
+            Dock = DockStyle.Fill,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Color.FromArgb(36, 39, 49),
+            ForeColor = Color.White,
+            Margin = new Padding(0, 0, S(12), 0)
+        };
+        _cboCaptureMode.Items.AddRange(new object[]
+        {
+            "전체 화면 번역",
+            "부분 드래그 번역 (영역 선택)"
+        });
+        _cboCaptureMode.SelectedIndexChanged += (_, _) => SaveSettingsFromControls();
+
+        _chkAutoHideBanner = new CheckBox
+        {
+            Text = "상단 배너 자동 숨김 (2.5초)",
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            ForeColor = Color.FromArgb(215, 226, 244),
+            Margin = new Padding(0, S(3), 0, 0)
+        };
+        _chkAutoHideBanner.CheckedChanged += (_, _) => SaveSettingsFromControls();
+
+        modePanel.Controls.Add(_cboCaptureMode, 0, 0);
+        modePanel.Controls.Add(_chkAutoHideBanner, 1, 0);
+        root.Controls.Add(modePanel, 1, 1);
+
+        // 2: 번역 엔진 + 자동 폴백 한 줄 설명
+        root.Controls.Add(MakeLabel("번역 엔진", topAligned: true), 0, 2);
         var enginePanel = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -230,28 +276,28 @@ public sealed class MainForm : Form
 
         enginePanel.Controls.Add(_cboEngine, 0, 0);
         enginePanel.Controls.Add(_lblEngineHint, 0, 1);
-        root.Controls.Add(enginePanel, 1, 1);
+        root.Controls.Add(enginePanel, 1, 2);
 
-        // 2: DeepL Key
-        root.Controls.Add(MakeLabel("DeepL API 키"), 0, 2);
+        // 3: DeepL Key
+        root.Controls.Add(MakeLabel("DeepL API 키"), 0, 3);
         _txtDeepLKey = MakeTextBox(isPassword: true, placeholder: "DeepL Free/Pro API 키 (예: xxxxxxxx:fx)");
         _txtDeepLKey.Leave += (_, _) => SaveSettingsFromControls();
-        root.Controls.Add(_txtDeepLKey, 1, 2);
+        root.Controls.Add(_txtDeepLKey, 1, 3);
 
-        // 3: Gemini Key
-        root.Controls.Add(MakeLabel("Gemini API 키"), 0, 3);
+        // 4: Gemini Key
+        root.Controls.Add(MakeLabel("Gemini API 키"), 0, 4);
         _txtGeminiKey = MakeTextBox(isPassword: true, placeholder: "Google AI Studio API 키");
         _txtGeminiKey.Leave += (_, _) => SaveSettingsFromControls();
-        root.Controls.Add(_txtGeminiKey, 1, 3);
+        root.Controls.Add(_txtGeminiKey, 1, 4);
 
-        // 4: Gemini Model
-        root.Controls.Add(MakeLabel("Gemini 모델"), 0, 4);
+        // 5: Gemini Model
+        root.Controls.Add(MakeLabel("Gemini 모델"), 0, 5);
         _txtGeminiModel = MakeTextBox(isPassword: false, placeholder: "gemini-2.5-flash");
         _txtGeminiModel.Leave += (_, _) => SaveSettingsFromControls();
-        root.Controls.Add(_txtGeminiModel, 1, 4);
+        root.Controls.Add(_txtGeminiModel, 1, 5);
 
-        // 5: OCR 원문 언어
-        root.Controls.Add(MakeLabel("게임 원문 언어 (OCR)"), 0, 5);
+        // 6: OCR 원문 언어
+        root.Controls.Add(MakeLabel("게임 원문 언어 (OCR)"), 0, 6);
         _cboSourceLang = new ComboBox
         {
             Dock = DockStyle.Fill,
@@ -266,10 +312,10 @@ public sealed class MainForm : Form
             _cboSourceLang.Items.Add(lang);
         }
         _cboSourceLang.SelectedIndexChanged += (_, _) => SaveSettingsFromControls();
-        root.Controls.Add(_cboSourceLang, 1, 5);
+        root.Controls.Add(_cboSourceLang, 1, 6);
 
-        // 6: 배경 불투명도
-        root.Controls.Add(MakeLabel("오버레이 배경 진하기"), 0, 6);
+        // 7: 배경 불투명도
+        root.Controls.Add(MakeLabel("오버레이 배경 진하기"), 0, 7);
         var opacityPanel = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -302,10 +348,10 @@ public sealed class MainForm : Form
         };
         opacityPanel.Controls.Add(_trkOpacity, 0, 0);
         opacityPanel.Controls.Add(_lblOpacityVal, 1, 0);
-        root.Controls.Add(opacityPanel, 1, 6);
+        root.Controls.Add(opacityPanel, 1, 7);
 
-        // 7: 글자 배율 & 자동 숨김
-        root.Controls.Add(MakeLabel("글자 배율 / 자동숨김"), 0, 7);
+        // 8: 글자 배율 & 자동 숨김
+        root.Controls.Add(MakeLabel("글자 배율 / 자동숨김"), 0, 8);
         var tunePanel = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -349,10 +395,10 @@ public sealed class MainForm : Form
         tunePanel.Controls.Add(_numFontScale);
         tunePanel.Controls.Add(lblAutoHide);
         tunePanel.Controls.Add(_numAutoHide);
-        root.Controls.Add(tunePanel, 1, 7);
+        root.Controls.Add(tunePanel, 1, 8);
 
-        // 8: 오버레이 폰트 & 원본색 자동 매칭
-        root.Controls.Add(MakeLabel("폰트 / 색상 매칭"), 0, 8);
+        // 9: 오버레이 폰트 & 원본색 자동 매칭
+        root.Controls.Add(MakeLabel("폰트 / 색상 매칭"), 0, 9);
         var stylePanel = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -395,15 +441,15 @@ public sealed class MainForm : Form
 
         stylePanel.Controls.Add(_cboFontFamily, 0, 0);
         stylePanel.Controls.Add(_chkAutoColor, 1, 0);
-        root.Controls.Add(stylePanel, 1, 8);
+        root.Controls.Add(stylePanel, 1, 9);
 
-        // 9: 게임 용어집
-        root.Controls.Add(MakeLabel("게임 용어집\n(한 줄에 원문=번역)", topAligned: true), 0, 9);
+        // 10: 게임 용어집
+        root.Controls.Add(MakeLabel("게임 용어집\n(한 줄에 원문=번역)", topAligned: true), 0, 10);
         _txtGlossary = new TextBox
         {
             Dock = DockStyle.Fill,
             Multiline = true,
-            MinimumSize = new Size(0, S(100)),
+            MinimumSize = new Size(0, S(96)),
             ScrollBars = ScrollBars.Vertical,
             BackColor = Color.FromArgb(36, 39, 49),
             ForeColor = Color.White,
@@ -412,9 +458,9 @@ public sealed class MainForm : Form
             PlaceholderText = "예시:\nBonfire=화톳불\nEstus Flask=에스트 병"
         };
         _txtGlossary.Leave += (_, _) => SaveSettingsFromControls();
-        root.Controls.Add(_txtGlossary, 1, 9);
+        root.Controls.Add(_txtGlossary, 1, 10);
 
-        // 10: 액션 버튼 (비율 기반 3열 배치로 글자 잘림 방지)
+        // 11: 액션 버튼 (비율 기반 3열 배치로 글자 잘림 방지)
         var btnPanel = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -478,10 +524,10 @@ public sealed class MainForm : Form
         btnPanel.Controls.Add(_btnTranslateNow, 0, 0);
         btnPanel.Controls.Add(_btnHideOverlay, 1, 0);
         btnPanel.Controls.Add(btnClearCache, 2, 0);
-        root.Controls.Add(btnPanel, 0, 10);
+        root.Controls.Add(btnPanel, 0, 11);
         root.SetColumnSpan(btnPanel, 2);
 
-        // 11: 상태바
+        // 12: 상태바
         _lblStatus = new Label
         {
             Dock = DockStyle.Fill,
@@ -492,7 +538,7 @@ public sealed class MainForm : Form
             Padding = new Padding(S(10), S(6), S(10), S(6)),
             TextAlign = ContentAlignment.MiddleLeft
         };
-        root.Controls.Add(_lblStatus, 0, 11);
+        root.Controls.Add(_lblStatus, 0, 12);
         root.SetColumnSpan(_lblStatus, 2);
 
         Controls.Add(root);
@@ -533,6 +579,8 @@ public sealed class MainForm : Form
         _isLoadingSettings = true;
         try
         {
+            _cboCaptureMode.SelectedIndex = (int)_settings.CaptureMode;
+            _chkAutoHideBanner.Checked = _settings.AutoHideTopBanner;
             _cboEngine.SelectedIndex = (int)_settings.Engine;
             _txtDeepLKey.Text = _settings.DeepLApiKey;
             _txtGeminiKey.Text = _settings.GeminiApiKey;
@@ -577,6 +625,8 @@ public sealed class MainForm : Form
         if (_isLoadingSettings)
             return;
 
+        _settings.CaptureMode = (CaptureModeType)Math.Max(0, _cboCaptureMode.SelectedIndex);
+        _settings.AutoHideTopBanner = _chkAutoHideBanner.Checked;
         _settings.Engine = (TranslationEngineType)Math.Max(0, _cboEngine.SelectedIndex);
         _settings.DeepLApiKey = _txtDeepLKey.Text.Trim();
         _settings.GeminiApiKey = _txtGeminiKey.Text.Trim();
@@ -631,45 +681,86 @@ public sealed class MainForm : Form
 
             using var capture = ScreenCaptureService.CaptureActiveMonitor();
             capturedBounds = capture.MonitorBounds;
-            _overlayForm.ShowStatusBanner(capture.MonitorBounds, "화면 글자 인식 및 번역 중...");
-            SetStatus("화면 캡처 완료 — OCR 인식 중...");
 
-            var blocks = await _ocrService.RecognizeBlocksAsync(capture.Image, _settings.SourceLanguageTag);
-            if (blocks.Count == 0)
+            Bitmap? regionBitmap = null;
+            Point offset = Point.Empty;
+
+            if (_settings.CaptureMode == CaptureModeType.RegionDrag)
             {
-                _overlayForm.ShowStatusBanner(capture.MonitorBounds, "번역할 외국어 텍스트를 찾지 못했습니다. (Alt+T 숨기기)", isError: false, autoHideSeconds: 4);
-                SetStatus("인식된 외국어 텍스트가 없습니다. OCR 언어 설정을 확인해 주세요.");
-                return;
+                using var selector = new RegionSelectForm(capture.Image, capture.MonitorBounds);
+                if (selector.ShowDialog() != DialogResult.OK)
+                {
+                    SetStatus("부분 영역 선택을 취소했습니다.");
+                    return;
+                }
+
+                regionBitmap = ScreenCaptureService.CropRegion(capture.Image, selector.SelectedRegion);
+                offset = selector.SelectedRegion.Location;
+                sw.Restart(); // 드래그 대기 시간은 번역 소요 시간에서 제외
             }
 
-            // 캡처된 화면에서 각 영역의 실제 배경색/글자색을 초고속 추출 (수 ms)
-            if (_settings.AutoMatchColors)
+            try
             {
-                ColorSamplingService.SampleBlockColors(capture.Image, blocks);
+                var targetImage = regionBitmap ?? capture.Image;
+
+                _overlayForm.ShowStatusBanner(capture.MonitorBounds, "화면 글자 인식 및 번역 중...");
+                SetStatus("화면 캡처 완료 — OCR 인식 중...");
+
+                var blocks = await _ocrService.RecognizeBlocksAsync(targetImage, _settings.SourceLanguageTag);
+                if (blocks.Count == 0)
+                {
+                    _overlayForm.ShowStatusBanner(capture.MonitorBounds, "번역할 외국어 텍스트를 찾지 못했습니다. (Alt+T 숨기기)", isError: false, autoHideSeconds: 4);
+                    SetStatus("인식된 외국어 텍스트가 없습니다. OCR 언어 설정을 확인해 주세요.");
+                    return;
+                }
+
+                // 캡처된 대상 이미지에서 각 영역의 실제 배경색/글자색을 초고속 추출 (수 ms)
+                if (_settings.AutoMatchColors)
+                {
+                    ColorSamplingService.SampleBlockColors(targetImage, blocks);
+                }
+
+                // 부분 드래그 모드인 경우 전체 모니터 좌표계로 오프셋 보정
+                if (!offset.IsEmpty)
+                {
+                    foreach (var b in blocks)
+                    {
+                        b.Bounds = new Rectangle(
+                            b.Bounds.X + offset.X,
+                            b.Bounds.Y + offset.Y,
+                            b.Bounds.Width,
+                            b.Bounds.Height);
+                    }
+                }
+
+                SetStatus($"{blocks.Count}개 영역 인식 완료 — 번역 중...");
+                var runInfo = await _translationService.TranslateBlocksAsync(blocks, _settings);
+
+                sw.Stop();
+                var banner = runInfo.UsedFallback && !string.IsNullOrWhiteSpace(runInfo.FallbackNotice)
+                    ? $"{runInfo.FallbackNotice} ({blocks.Count}개 · {sw.Elapsed.TotalSeconds:0.0}초)  |  Alt+T 숨기기"
+                    : $"번역 완료 [{runInfo.UsedEngineName}] ({blocks.Count}개 · {sw.Elapsed.TotalSeconds:0.0}초)  |  Alt+T 숨기기";
+
+                _overlayForm.ShowTranslations(
+                    capture.MonitorBounds,
+                    blocks,
+                    _settings.OverlayBackgroundAlpha,
+                    _settings.FontScale,
+                    _settings.AutoMatchColors,
+                    _settings.OverlayFontFamily,
+                    banner,
+                    _settings.AutoHideTopBanner,
+                    _settings.AutoHideSeconds);
+
+                var statusPrefix = runInfo.UsedFallback && !string.IsNullOrWhiteSpace(runInfo.FallbackNotice)
+                    ? $"자동 교체됨 ({runInfo.FallbackNotice})"
+                    : $"완료 [{runInfo.UsedEngineName}]";
+                SetStatus($"{statusPrefix}: {blocks.Count}개 영역 ({sw.Elapsed.TotalSeconds:0.0}초, 캐시 {_translationService.CacheCount}건)");
             }
-
-            SetStatus($"{blocks.Count}개 영역 인식 완료 — 번역 중...");
-            var runInfo = await _translationService.TranslateBlocksAsync(blocks, _settings);
-
-            sw.Stop();
-            var banner = runInfo.UsedFallback && !string.IsNullOrWhiteSpace(runInfo.FallbackNotice)
-                ? $"{runInfo.FallbackNotice} ({blocks.Count}개 · {sw.Elapsed.TotalSeconds:0.0}초)  |  Alt+T 숨기기"
-                : $"번역 완료 [{runInfo.UsedEngineName}] ({blocks.Count}개 · {sw.Elapsed.TotalSeconds:0.0}초)  |  Alt+T 숨기기";
-
-            _overlayForm.ShowTranslations(
-                capture.MonitorBounds,
-                blocks,
-                _settings.OverlayBackgroundAlpha,
-                _settings.FontScale,
-                _settings.AutoMatchColors,
-                _settings.OverlayFontFamily,
-                banner,
-                _settings.AutoHideSeconds);
-
-            var statusPrefix = runInfo.UsedFallback && !string.IsNullOrWhiteSpace(runInfo.FallbackNotice)
-                ? $"자동 교체됨 ({runInfo.FallbackNotice})"
-                : $"완료 [{runInfo.UsedEngineName}]";
-            SetStatus($"{statusPrefix}: {blocks.Count}개 영역 ({sw.Elapsed.TotalSeconds:0.0}초, 캐시 {_translationService.CacheCount}건)");
+            finally
+            {
+                regionBitmap?.Dispose();
+            }
         }
         catch (Exception ex)
         {
