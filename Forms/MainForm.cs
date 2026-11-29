@@ -22,6 +22,7 @@ public sealed class MainForm : Form
     private bool _allowClose;
 
     private ComboBox _cboEngine = null!;
+    private Label _lblEngineHint = null!;
     private TextBox _txtDeepLKey = null!;
     private TextBox _txtGeminiKey = null!;
     private TextBox _txtGeminiModel = null!;
@@ -171,8 +172,20 @@ public sealed class MainForm : Form
         root.Controls.Add(header, 0, 0);
         root.SetColumnSpan(header, 2);
 
-        // 1: 번역 엔진
-        root.Controls.Add(MakeLabel("번역 엔진"), 0, 1);
+        // 1: 번역 엔진 + 자동 폴백 한 줄 설명
+        root.Controls.Add(MakeLabel("번역 엔진", topAligned: true), 0, 1);
+        var enginePanel = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = new Padding(0, S(5), 0, S(4))
+        };
+        enginePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        enginePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        enginePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
         _cboEngine = new ComboBox
         {
             Dock = DockStyle.Fill,
@@ -180,7 +193,7 @@ public sealed class MainForm : Form
             FlatStyle = FlatStyle.Flat,
             BackColor = Color.FromArgb(36, 39, 49),
             ForeColor = Color.White,
-            Margin = new Padding(0, S(5), 0, S(5))
+            Margin = new Padding(0)
         };
         _cboEngine.Items.AddRange(new object[]
         {
@@ -193,7 +206,19 @@ public sealed class MainForm : Form
             UpdateApiFieldStates();
             SaveSettingsFromControls();
         };
-        root.Controls.Add(_cboEngine, 1, 1);
+
+        _lblEngineHint = new Label
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            ForeColor = Color.FromArgb(145, 165, 198),
+            Font = new Font("Malgun Gothic", 8.5f),
+            Margin = new Padding(2, S(4), 0, 0)
+        };
+
+        enginePanel.Controls.Add(_cboEngine, 0, 0);
+        enginePanel.Controls.Add(_lblEngineHint, 0, 1);
+        root.Controls.Add(enginePanel, 1, 1);
 
         // 2: DeepL Key
         root.Controls.Add(MakeLabel("DeepL API 키"), 0, 2);
@@ -502,6 +527,13 @@ public sealed class MainForm : Form
         _txtDeepLKey.Enabled = engine == TranslationEngineType.DeepL;
         _txtGeminiKey.Enabled = engine == TranslationEngineType.Gemini;
         _txtGeminiModel.Enabled = engine == TranslationEngineType.Gemini;
+
+        _lblEngineHint.Text = engine switch
+        {
+            TranslationEngineType.DeepL => "품질 ★★★★☆ · 속도 0.4~0.9초 · 월 50만자 무료 (한도 초과/오류 시 무료 번역으로 자동 교체)",
+            TranslationEngineType.Gemini => "품질 ★★★★★ · 속도 1~2.5초 · 게임 말투/용어집 최강 (한도 초과/오류 시 자동 교체)",
+            _ => "품질 ★★★☆☆ · 속도 0.3~0.7초 · API 키 없이 무료로 바로 사용 가능"
+        };
     }
 
     private async Task TranslateActiveScreenAsync()
@@ -532,11 +564,14 @@ public sealed class MainForm : Form
                 return;
             }
 
-            SetStatus($"{blocks.Count}개 영역 인식 완료 — {_settings.Engine} 번역 중...");
-            await _translationService.TranslateBlocksAsync(blocks, _settings);
+            SetStatus($"{blocks.Count}개 영역 인식 완료 — 번역 중...");
+            var runInfo = await _translationService.TranslateBlocksAsync(blocks, _settings);
 
             sw.Stop();
-            var banner = $"번역 완료 ({blocks.Count}개 영역 · {sw.Elapsed.TotalSeconds:0.0}초)  |  Alt+T 다시 번역  ·  Alt+C 숨기기";
+            var banner = runInfo.UsedFallback && !string.IsNullOrWhiteSpace(runInfo.FallbackNotice)
+                ? $"{runInfo.FallbackNotice} ({blocks.Count}개 · {sw.Elapsed.TotalSeconds:0.0}초)  |  Alt+C 숨기기"
+                : $"번역 완료 [{runInfo.UsedEngineName}] ({blocks.Count}개 · {sw.Elapsed.TotalSeconds:0.0}초)  |  Alt+T 다시 · Alt+C 숨기기";
+
             _overlayForm.ShowTranslations(
                 capture.MonitorBounds,
                 blocks,
@@ -545,7 +580,10 @@ public sealed class MainForm : Form
                 banner,
                 _settings.AutoHideSeconds);
 
-            SetStatus($"완료: {blocks.Count}개 영역 번역 ({sw.Elapsed.TotalSeconds:0.0}초, 캐시 {_translationService.CacheCount}건)");
+            var statusPrefix = runInfo.UsedFallback && !string.IsNullOrWhiteSpace(runInfo.FallbackNotice)
+                ? $"자동 교체됨 ({runInfo.FallbackNotice})"
+                : $"완료 [{runInfo.UsedEngineName}]";
+            SetStatus($"{statusPrefix}: {blocks.Count}개 영역 ({sw.Elapsed.TotalSeconds:0.0}초, 캐시 {_translationService.CacheCount}건)");
         }
         catch (Exception ex)
         {
