@@ -4,6 +4,7 @@ using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.Runtime.InteropServices;
 using GameScreenTranslator.Models;
+using GameScreenTranslator.Services;
 
 namespace GameScreenTranslator.Forms;
 
@@ -80,6 +81,8 @@ public sealed class TranslationOverlayForm : Form
         IReadOnlyList<TextBlockItem> blocks,
         int backgroundAlpha,
         float fontScale,
+        bool autoMatchColors,
+        string fontFamily,
         string? bannerText,
         int autoHideSeconds)
     {
@@ -88,13 +91,40 @@ public sealed class TranslationOverlayForm : Form
         if (!Visible)
             Show();
 
-        using var canvas = new Bitmap(monitorBounds.Width, monitorBounds.Height, PixelFormat.Format32bppPArgb);
+        using var canvas = RenderOverlayBitmap(
+            monitorBounds.Size,
+            blocks,
+            backgroundAlpha,
+            fontScale,
+            autoMatchColors,
+            fontFamily,
+            bannerText);
+
+        ApplyLayeredBitmap(canvas, monitorBounds);
+
+        if (autoHideSeconds > 0)
+        {
+            _autoHideTimer.Interval = autoHideSeconds * 1000;
+            _autoHideTimer.Start();
+        }
+    }
+
+    public static Bitmap RenderOverlayBitmap(
+        Size screenSize,
+        IReadOnlyList<TextBlockItem> blocks,
+        int backgroundAlpha,
+        float fontScale,
+        bool autoMatchColors,
+        string fontFamily,
+        string? bannerText)
+    {
+        var canvas = new Bitmap(screenSize.Width, screenSize.Height, PixelFormat.Format32bppPArgb);
         using (var g = Graphics.FromImage(canvas))
         {
             ConfigureGraphics(g);
 
-            // 255(완전 불투명)까지 허용하여 뒤쪽 원문이 비쳐 겹치는 현상 완전 차단
             var clampedAlpha = Math.Clamp(backgroundAlpha, 180, 255);
+            var safeFont = string.IsNullOrWhiteSpace(fontFamily) ? "Malgun Gothic" : fontFamily.Trim();
             var placedCards = new List<Rectangle>(blocks.Count);
 
             var orderedBlocks = blocks
@@ -104,22 +134,16 @@ public sealed class TranslationOverlayForm : Form
 
             foreach (var block in orderedBlocks)
             {
-                DrawTranslationCard(g, block, monitorBounds.Size, clampedAlpha, fontScale, placedCards);
+                DrawTranslationCard(g, block, screenSize, clampedAlpha, fontScale, autoMatchColors, safeFont, placedCards);
             }
 
             if (!string.IsNullOrWhiteSpace(bannerText))
             {
-                DrawTopBanner(g, monitorBounds.Width, bannerText);
+                DrawTopBanner(g, screenSize.Width, bannerText);
             }
         }
 
-        ApplyLayeredBitmap(canvas, monitorBounds);
-
-        if (autoHideSeconds > 0)
-        {
-            _autoHideTimer.Interval = autoHideSeconds * 1000;
-            _autoHideTimer.Start();
-        }
+        return canvas;
     }
 
     public void HideOverlay()
@@ -143,13 +167,15 @@ public sealed class TranslationOverlayForm : Form
         Size screenSize,
         int backgroundAlpha,
         float fontScale,
+        bool autoMatchColors,
+        string fontFamily,
         List<Rectangle> placedCards)
     {
-        const int padX = 10;
-        const int padY = 6;
+        const int padX = 8;
+        const int padY = 5;
 
-        var baseFontSize = Math.Clamp(block.EstimatedFontHeight * 0.80f * fontScale, 12f, 34f);
-        var maxBoxWidth = Math.Min(screenSize.Width - 24, Math.Max(block.Bounds.Width + 64, 200));
+        var baseFontSize = Math.Clamp(block.EstimatedFontHeight * 0.95f * fontScale, 12f, 36f);
+        var maxBoxWidth = Math.Min(screenSize.Width - 24, Math.Max(block.Bounds.Width + 56, 180));
 
         Font? chosenFont = null;
         SizeF textSize = SizeF.Empty;
@@ -161,11 +187,10 @@ public sealed class TranslationOverlayForm : Form
             Trimming = StringTrimming.EllipsisWord
         };
 
-        // 폰트 크기를 점진적으로 조절해 원래 영역에 최대한 깔끔하게 맞춤
         for (float size = baseFontSize; size >= 11f; size -= 1.5f)
         {
             chosenFont?.Dispose();
-            chosenFont = new Font("Malgun Gothic", size, FontStyle.Bold, GraphicsUnit.Pixel);
+            chosenFont = CreateFontSafe(fontFamily, size);
 
             var measured = g.MeasureString(block.TranslatedText, chosenFont, maxBoxWidth - padX * 2, sf);
             textSize = measured;
@@ -174,19 +199,19 @@ public sealed class TranslationOverlayForm : Form
                 break;
         }
 
-        chosenFont ??= new Font("Malgun Gothic", 12f, FontStyle.Bold, GraphicsUnit.Pixel);
+        chosenFont ??= CreateFontSafe(fontFamily, 12f);
 
         using (chosenFont)
         {
             // 원문 바운딩 박스를 여유 있게 덮어 원문 글자가 삐져나오지 않도록 마스킹
-            var cardWidth = (int)Math.Ceiling(Math.Max(block.Bounds.Width + padX * 2 + 6, textSize.Width + padX * 2));
-            var cardHeight = (int)Math.Ceiling(Math.Max(block.Bounds.Height + padY * 2 + 4, textSize.Height + padY * 2));
+            var cardWidth = (int)Math.Ceiling(Math.Max(block.Bounds.Width + padX * 2 + 4, textSize.Width + padX * 2));
+            var cardHeight = (int)Math.Ceiling(Math.Max(block.Bounds.Height + padY * 2 + 2, textSize.Height + padY * 2));
 
             cardWidth = Math.Min(cardWidth, screenSize.Width - 16);
             cardHeight = Math.Min(cardHeight, screenSize.Height - 16);
 
-            var x = Math.Clamp(block.Bounds.Left - padX - 3, 8, Math.Max(8, screenSize.Width - cardWidth - 8));
-            var y = Math.Clamp(block.Bounds.Top - padY - 2, 8, Math.Max(8, screenSize.Height - cardHeight - 8));
+            var x = Math.Clamp(block.Bounds.Left - padX - 2, 8, Math.Max(8, screenSize.Width - cardWidth - 8));
+            var y = Math.Clamp(block.Bounds.Top - padY - 1, 8, Math.Max(8, screenSize.Height - cardHeight - 8));
 
             var cardRect = new Rectangle(x, y, cardWidth, cardHeight);
 
@@ -198,7 +223,7 @@ public sealed class TranslationOverlayForm : Form
                 {
                     if (cardRect.IntersectsWith(existing))
                     {
-                        var newY = existing.Bottom + 4;
+                        var newY = existing.Bottom + 3;
                         if (newY + cardRect.Height <= screenSize.Height - 8)
                         {
                             cardRect.Y = newY;
@@ -218,14 +243,47 @@ public sealed class TranslationOverlayForm : Form
                 cardRect.Width - padX * 2,
                 cardRect.Height - padY * 2);
 
-            using var path = CreateRoundedRect(cardRect, 7);
-            using var bgBrush = new SolidBrush(Color.FromArgb(backgroundAlpha, 15, 18, 26));
-            using var borderPen = new Pen(Color.FromArgb(Math.Min(255, backgroundAlpha), 82, 136, 232), 1.3f);
-            using var textBrush = new SolidBrush(Color.FromArgb(255, 255, 255, 255));
+            var bgBase = autoMatchColors && block.SampledBackground.HasValue
+                ? block.SampledBackground.Value
+                : Color.FromArgb(255, 16, 19, 28);
 
+            var fgBase = autoMatchColors && block.SampledForeground.HasValue
+                ? block.SampledForeground.Value
+                : Color.FromArgb(255, 255, 255, 255);
+
+            using var path = CreateRoundedRect(cardRect, 5);
+            using var bgBrush = new SolidBrush(Color.FromArgb(backgroundAlpha, bgBase.R, bgBase.G, bgBase.B));
             g.FillPath(bgBrush, path);
-            g.DrawPath(borderPen, path);
+
+            // 자동 매칭 OFF일 때만 은은한 테두리 표시 (자동 매칭 ON일 땐 테두리 없이 자연스럽게 블렌딩)
+            if (!autoMatchColors)
+            {
+                using var borderPen = new Pen(Color.FromArgb(Math.Min(255, backgroundAlpha), 70, 110, 185), 1.0f);
+                g.DrawPath(borderPen, path);
+            }
+
+            // 어두운 배경 위 밝은 글씨에는 미세한 드롭 섀도우를 추가해 게임 자막처럼 선명하게 표현
+            if (ColorSamplingService.IsDark(bgBase))
+            {
+                var shadowRect = new RectangleF(textRect.X + 1.2f, textRect.Y + 1.2f, textRect.Width, textRect.Height);
+                using var shadowBrush = new SolidBrush(Color.FromArgb(165, 0, 0, 0));
+                g.DrawString(block.TranslatedText, chosenFont, shadowBrush, shadowRect, sf);
+            }
+
+            using var textBrush = new SolidBrush(Color.FromArgb(255, fgBase.R, fgBase.G, fgBase.B));
             g.DrawString(block.TranslatedText, chosenFont, textBrush, textRect, sf);
+        }
+    }
+
+    private static Font CreateFontSafe(string familyName, float sizePx)
+    {
+        try
+        {
+            return new Font(familyName, sizePx, FontStyle.Bold, GraphicsUnit.Pixel);
+        }
+        catch
+        {
+            return new Font("Malgun Gothic", sizePx, FontStyle.Bold, GraphicsUnit.Pixel);
         }
     }
 

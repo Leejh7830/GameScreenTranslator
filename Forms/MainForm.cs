@@ -32,6 +32,8 @@ public sealed class MainForm : Form
     private Label _lblOpacityVal = null!;
     private NumericUpDown _numFontScale = null!;
     private NumericUpDown _numAutoHide = null!;
+    private ComboBox _cboFontFamily = null!;
+    private CheckBox _chkAutoColor = null!;
     private TextBox _txtGlossary = null!;
     private Label _lblStatus = null!;
     private Button _btnTranslateNow = null!;
@@ -148,7 +150,7 @@ public sealed class MainForm : Form
             Dock = DockStyle.Fill,
             Padding = new Padding(S(20), S(16), S(20), S(16)),
             ColumnCount = 2,
-            RowCount = 11
+            RowCount = 12
         };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(175)));
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -161,9 +163,10 @@ public sealed class MainForm : Form
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 5: OCR 언어
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 6: 투명도
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 7: 배율/자동숨김
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));  // 8: 용어집
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 9: 액션 버튼
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 10: 상태바
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 8: 폰트 & 원본색 매칭
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));  // 9: 용어집
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 10: 액션 버튼
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // 11: 상태바
 
         // 0: 헤더
         var header = new Label
@@ -348,13 +351,59 @@ public sealed class MainForm : Form
         tunePanel.Controls.Add(_numAutoHide);
         root.Controls.Add(tunePanel, 1, 7);
 
-        // 8: 게임 용어집
-        root.Controls.Add(MakeLabel("게임 용어집\n(한 줄에 원문=번역)", topAligned: true), 0, 8);
+        // 8: 오버레이 폰트 & 원본색 자동 매칭
+        root.Controls.Add(MakeLabel("폰트 / 색상 매칭"), 0, 8);
+        var stylePanel = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            ColumnCount = 2,
+            RowCount = 1,
+            Margin = new Padding(0, S(5), 0, S(5))
+        };
+        stylePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));
+        stylePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52));
+
+        _cboFontFamily = new ComboBox
+        {
+            Dock = DockStyle.Fill,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Color.FromArgb(36, 39, 49),
+            ForeColor = Color.White,
+            Margin = new Padding(0, 0, S(12), 0)
+        };
+        _cboFontFamily.Items.AddRange(new object[]
+        {
+            "Malgun Gothic",
+            "Batang",
+            "Gungsuh",
+            "Gulim",
+            "Dotum"
+        });
+        _cboFontFamily.SelectedIndexChanged += (_, _) => SaveSettingsFromControls();
+
+        _chkAutoColor = new CheckBox
+        {
+            Text = "원본 배경·글자색 자동 매칭",
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            ForeColor = Color.FromArgb(215, 226, 244),
+            Margin = new Padding(0, S(3), 0, 0)
+        };
+        _chkAutoColor.CheckedChanged += (_, _) => SaveSettingsFromControls();
+
+        stylePanel.Controls.Add(_cboFontFamily, 0, 0);
+        stylePanel.Controls.Add(_chkAutoColor, 1, 0);
+        root.Controls.Add(stylePanel, 1, 8);
+
+        // 9: 게임 용어집
+        root.Controls.Add(MakeLabel("게임 용어집\n(한 줄에 원문=번역)", topAligned: true), 0, 9);
         _txtGlossary = new TextBox
         {
             Dock = DockStyle.Fill,
             Multiline = true,
-            MinimumSize = new Size(0, S(110)),
+            MinimumSize = new Size(0, S(100)),
             ScrollBars = ScrollBars.Vertical,
             BackColor = Color.FromArgb(36, 39, 49),
             ForeColor = Color.White,
@@ -363,9 +412,9 @@ public sealed class MainForm : Form
             PlaceholderText = "예시:\nBonfire=화톳불\nEstus Flask=에스트 병"
         };
         _txtGlossary.Leave += (_, _) => SaveSettingsFromControls();
-        root.Controls.Add(_txtGlossary, 1, 8);
+        root.Controls.Add(_txtGlossary, 1, 9);
 
-        // 9: 액션 버튼 (비율 기반 3열 배치로 글자 잘림 방지)
+        // 10: 액션 버튼 (비율 기반 3열 배치로 글자 잘림 방지)
         var btnPanel = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -429,10 +478,10 @@ public sealed class MainForm : Form
         btnPanel.Controls.Add(_btnTranslateNow, 0, 0);
         btnPanel.Controls.Add(_btnHideOverlay, 1, 0);
         btnPanel.Controls.Add(btnClearCache, 2, 0);
-        root.Controls.Add(btnPanel, 0, 9);
+        root.Controls.Add(btnPanel, 0, 10);
         root.SetColumnSpan(btnPanel, 2);
 
-        // 10: 상태바
+        // 11: 상태바
         _lblStatus = new Label
         {
             Dock = DockStyle.Fill,
@@ -443,7 +492,7 @@ public sealed class MainForm : Form
             Padding = new Padding(S(10), S(6), S(10), S(6)),
             TextAlign = ContentAlignment.MiddleLeft
         };
-        root.Controls.Add(_lblStatus, 0, 10);
+        root.Controls.Add(_lblStatus, 0, 11);
         root.SetColumnSpan(_lblStatus, 2);
 
         Controls.Add(root);
@@ -510,6 +559,9 @@ public sealed class MainForm : Form
             _lblOpacityVal.Text = $"{(int)Math.Round(_trkOpacity.Value / 255.0 * 100)}%";
             _numFontScale.Value = Math.Clamp((decimal)_settings.FontScale, _numFontScale.Minimum, _numFontScale.Maximum);
             _numAutoHide.Value = Math.Clamp(_settings.AutoHideSeconds, (int)_numAutoHide.Minimum, (int)_numAutoHide.Maximum);
+            var fontIdx = _cboFontFamily.Items.IndexOf(_settings.OverlayFontFamily);
+            _cboFontFamily.SelectedIndex = fontIdx >= 0 ? fontIdx : 0;
+            _chkAutoColor.Checked = _settings.AutoMatchColors;
             _txtGlossary.Text = _settings.GlossaryText;
 
             UpdateApiFieldStates();
@@ -538,6 +590,8 @@ public sealed class MainForm : Form
         _settings.OverlayBackgroundAlpha = _trkOpacity.Value;
         _settings.FontScale = (float)_numFontScale.Value;
         _settings.AutoHideSeconds = (int)_numAutoHide.Value;
+        _settings.OverlayFontFamily = _cboFontFamily.SelectedItem?.ToString() ?? "Malgun Gothic";
+        _settings.AutoMatchColors = _chkAutoColor.Checked;
         _settings.GlossaryText = _txtGlossary.Text;
 
         SettingsService.Save(_settings);
@@ -588,6 +642,12 @@ public sealed class MainForm : Form
                 return;
             }
 
+            // 캡처된 화면에서 각 영역의 실제 배경색/글자색을 초고속 추출 (수 ms)
+            if (_settings.AutoMatchColors)
+            {
+                ColorSamplingService.SampleBlockColors(capture.Image, blocks);
+            }
+
             SetStatus($"{blocks.Count}개 영역 인식 완료 — 번역 중...");
             var runInfo = await _translationService.TranslateBlocksAsync(blocks, _settings);
 
@@ -601,6 +661,8 @@ public sealed class MainForm : Form
                 blocks,
                 _settings.OverlayBackgroundAlpha,
                 _settings.FontScale,
+                _settings.AutoMatchColors,
+                _settings.OverlayFontFamily,
                 banner,
                 _settings.AutoHideSeconds);
 
