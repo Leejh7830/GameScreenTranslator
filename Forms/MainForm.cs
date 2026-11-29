@@ -1,0 +1,512 @@
+using System.Diagnostics;
+using System.Drawing;
+using GameScreenTranslator.Models;
+using GameScreenTranslator.Services;
+using GameScreenTranslator.Services.Translation;
+
+namespace GameScreenTranslator.Forms;
+
+public sealed class MainForm : Form
+{
+    private const int HotkeyTranslateId = 1001;
+    private const int HotkeyHideId = 1002;
+
+    private readonly AppSettings _settings;
+    private readonly WindowsOcrService _ocrService = new();
+    private readonly CachedTranslationService _translationService = new();
+    private readonly TranslationOverlayForm _overlayForm = new();
+    private GlobalHotkeyManager? _hotkeyManager;
+    private NotifyIcon? _trayIcon;
+    private bool _isTranslating;
+    private bool _allowClose;
+
+    private ComboBox _cboEngine = null!;
+    private TextBox _txtDeepLKey = null!;
+    private TextBox _txtGeminiKey = null!;
+    private TextBox _txtGeminiModel = null!;
+    private ComboBox _cboSourceLang = null!;
+    private TrackBar _trkOpacity = null!;
+    private Label _lblOpacityVal = null!;
+    private NumericUpDown _numFontScale = null!;
+    private NumericUpDown _numAutoHide = null!;
+    private TextBox _txtGlossary = null!;
+    private Label _lblStatus = null!;
+    private Button _btnTranslateNow = null!;
+    private Button _btnHideOverlay = null!;
+
+    public MainForm()
+    {
+        _settings = SettingsService.Load();
+        InitializeUi();
+        InitializeTrayIcon();
+        LoadSettingsIntoControls();
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        _hotkeyManager?.Dispose();
+        _hotkeyManager = new GlobalHotkeyManager(Handle);
+
+        var ok1 = _hotkeyManager.Register(HotkeyTranslateId, GlobalHotkeyManager.KeyModifiers.Alt, Keys.T);
+        var ok2 = _hotkeyManager.Register(HotkeyHideId, GlobalHotkeyManager.KeyModifiers.Alt, Keys.C);
+
+        if (!ok1 || !ok2)
+        {
+            SetStatus("일부 전역 단축키(Alt+T / Alt+C) 등록에 실패했습니다. 다른 프로그램과 충돌할 수 있습니다.", isError: true);
+        }
+        else
+        {
+            SetStatus("대기 중 — 게임 화면에서 Alt+T(전체 번역) / Alt+C(오버레이 숨기기)");
+        }
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == GlobalHotkeyManager.WmHotkey)
+        {
+            int id = m.WParam.ToInt32();
+            if (id == HotkeyTranslateId)
+            {
+                _ = TranslateActiveScreenAsync();
+                return;
+            }
+            if (id == HotkeyHideId)
+            {
+                _overlayForm.HideOverlay();
+                SetStatus("오버레이를 숨겼습니다. (Alt+T로 다시 번역)");
+                return;
+            }
+        }
+
+        base.WndProc(ref m);
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (!_allowClose && e.CloseReason == CloseReason.UserClosing)
+        {
+            e.Cancel = true;
+            Hide();
+            _trayIcon?.ShowBalloonTip(1500, "GameScreenTranslator", "트레이에서 실행 중입니다. 게임 중 Alt+T로 번역하세요.", ToolTipIcon.Info);
+            return;
+        }
+
+        SaveSettingsFromControls();
+        _hotkeyManager?.Dispose();
+        _overlayForm.Dispose();
+        _trayIcon?.Dispose();
+        base.OnFormClosing(e);
+    }
+
+    private void InitializeUi()
+    {
+        Text = "GameScreenTranslator — 스팀 게임 전체화면 번역기";
+        Size = new Size(560, 620);
+        MinimumSize = new Size(520, 580);
+        StartPosition = FormStartPosition.CenterScreen;
+        BackColor = Color.FromArgb(24, 26, 33);
+        ForeColor = Color.FromArgb(238, 242, 248);
+        Font = new Font("Malgun Gothic", 9.5f);
+
+        var root = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            Padding = new Padding(16),
+            ColumnCount = 2,
+            RowCount = 11,
+            AutoScroll = true
+        };
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 145));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+        // 0: 헤더
+        var header = new Label
+        {
+            Text = "단축키:  Alt + T (화면 전체 번역)   |   Alt + C (오버레이 숨기기)",
+            Dock = DockStyle.Fill,
+            Height = 34,
+            TextAlign = ContentAlignment.MiddleCenter,
+            BackColor = Color.FromArgb(35, 44, 66),
+            ForeColor = Color.FromArgb(148, 200, 255),
+            Font = new Font("Malgun Gothic", 9.5f, FontStyle.Bold),
+            Margin = new Padding(0, 0, 0, 12)
+        };
+        root.Controls.Add(header, 0, 0);
+        root.SetColumnSpan(header, 2);
+
+        // 1: 번역 엔진
+        root.Controls.Add(MakeLabel("번역 엔진"), 0, 1);
+        _cboEngine = new ComboBox
+        {
+            Dock = DockStyle.Fill,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = Color.FromArgb(36, 39, 49),
+            ForeColor = Color.White
+        };
+        _cboEngine.Items.AddRange(new object[]
+        {
+            "Google 번역 (무료 · 키 불필요 · 즉시 사용)",
+            "DeepL API (추천 · 최고 품질 · 월 50만자 무료)",
+            "Gemini API (게임 문맥 · 용어집 최강)"
+        });
+        _cboEngine.SelectedIndexChanged += (_, _) =>
+        {
+            UpdateApiFieldStates();
+            SaveSettingsFromControls();
+        };
+        root.Controls.Add(_cboEngine, 1, 1);
+
+        // 2: DeepL Key
+        root.Controls.Add(MakeLabel("DeepL API 키"), 0, 2);
+        _txtDeepLKey = MakeTextBox(isPassword: true, placeholder: "DeepL Free/Pro API 키 (예: xxxxxxxx:fx)");
+        _txtDeepLKey.Leave += (_, _) => SaveSettingsFromControls();
+        root.Controls.Add(_txtDeepLKey, 1, 2);
+
+        // 3: Gemini Key
+        root.Controls.Add(MakeLabel("Gemini API 키"), 0, 3);
+        _txtGeminiKey = MakeTextBox(isPassword: true, placeholder: "Google AI Studio API 키");
+        _txtGeminiKey.Leave += (_, _) => SaveSettingsFromControls();
+        root.Controls.Add(_txtGeminiKey, 1, 3);
+
+        // 4: Gemini Model
+        root.Controls.Add(MakeLabel("Gemini 모델"), 0, 4);
+        _txtGeminiModel = MakeTextBox(isPassword: false, placeholder: "gemini-2.5-flash");
+        _txtGeminiModel.Leave += (_, _) => SaveSettingsFromControls();
+        root.Controls.Add(_txtGeminiModel, 1, 4);
+
+        // 5: OCR 원문 언어
+        root.Controls.Add(MakeLabel("게임 원문 언어 (OCR)"), 0, 5);
+        _cboSourceLang = new ComboBox
+        {
+            Dock = DockStyle.Fill,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = Color.FromArgb(36, 39, 49),
+            ForeColor = Color.White
+        };
+        foreach (var lang in WindowsOcrService.GetAvailableLanguages())
+        {
+            _cboSourceLang.Items.Add(lang);
+        }
+        _cboSourceLang.SelectedIndexChanged += (_, _) => SaveSettingsFromControls();
+        root.Controls.Add(_cboSourceLang, 1, 5);
+
+        // 6: 배경 불투명도
+        root.Controls.Add(MakeLabel("오버레이 배경 진하기"), 0, 6);
+        var opacityPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
+        _trkOpacity = new TrackBar { Minimum = 110, Maximum = 245, TickFrequency = 15, Width = 260 };
+        _lblOpacityVal = new Label { AutoSize = true, Margin = new Padding(6, 6, 0, 0) };
+        _trkOpacity.ValueChanged += (_, _) =>
+        {
+            _lblOpacityVal.Text = $"{(int)(_trkOpacity.Value / 255.0 * 100)}%";
+            SaveSettingsFromControls();
+        };
+        opacityPanel.Controls.Add(_trkOpacity);
+        opacityPanel.Controls.Add(_lblOpacityVal);
+        root.Controls.Add(opacityPanel, 1, 6);
+
+        // 7: 글자 배율 & 자동 숨김
+        root.Controls.Add(MakeLabel("글자 배율 / 자동숨김"), 0, 7);
+        var tunePanel = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
+        _numFontScale = new NumericUpDown
+        {
+            DecimalPlaces = 2,
+            Increment = 0.05m,
+            Minimum = 0.70m,
+            Maximum = 1.60m,
+            Value = 1.00m,
+            Width = 75,
+            BackColor = Color.FromArgb(36, 39, 49),
+            ForeColor = Color.White
+        };
+        _numFontScale.ValueChanged += (_, _) => SaveSettingsFromControls();
+
+        var lblAutoHide = new Label
+        {
+            Text = "자동 숨김(초, 0=수동):",
+            AutoSize = true,
+            Margin = new Padding(14, 5, 4, 0)
+        };
+        _numAutoHide = new NumericUpDown
+        {
+            Minimum = 0,
+            Maximum = 60,
+            Value = 0,
+            Width = 65,
+            BackColor = Color.FromArgb(36, 39, 49),
+            ForeColor = Color.White
+        };
+        _numAutoHide.ValueChanged += (_, _) => SaveSettingsFromControls();
+
+        tunePanel.Controls.Add(_numFontScale);
+        tunePanel.Controls.Add(lblAutoHide);
+        tunePanel.Controls.Add(_numAutoHide);
+        root.Controls.Add(tunePanel, 1, 7);
+
+        // 8: 게임 용어집
+        root.Controls.Add(MakeLabel("게임 용어집\n(한 줄에 원문=번역)"), 0, 8);
+        _txtGlossary = new TextBox
+        {
+            Dock = DockStyle.Fill,
+            Multiline = true,
+            Height = 96,
+            ScrollBars = ScrollBars.Vertical,
+            BackColor = Color.FromArgb(36, 39, 49),
+            ForeColor = Color.White,
+            PlaceholderText = "예시:\nBonfire=화톳불\nEstus Flask=에스트 병"
+        };
+        _txtGlossary.Leave += (_, _) => SaveSettingsFromControls();
+        root.Controls.Add(_txtGlossary, 1, 8);
+
+        // 9: 액션 버튼
+        var btnPanel = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.LeftToRight,
+            Height = 44,
+            Margin = new Padding(0, 10, 0, 6)
+        };
+        _btnTranslateNow = new Button
+        {
+            Text = "지금 화면 번역 (Alt+T)",
+            Width = 175,
+            Height = 36,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Color.FromArgb(47, 118, 232),
+            ForeColor = Color.White,
+            Font = new Font("Malgun Gothic", 9.5f, FontStyle.Bold)
+        };
+        _btnTranslateNow.FlatAppearance.BorderSize = 0;
+        _btnTranslateNow.Click += async (_, _) => await TranslateActiveScreenAsync();
+
+        _btnHideOverlay = new Button
+        {
+            Text = "오버레이 숨기기 (Alt+C)",
+            Width = 165,
+            Height = 36,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Color.FromArgb(56, 61, 76),
+            ForeColor = Color.White
+        };
+        _btnHideOverlay.FlatAppearance.BorderSize = 0;
+        _btnHideOverlay.Click += (_, _) =>
+        {
+            _overlayForm.HideOverlay();
+            SetStatus("오버레이를 숨겼습니다.");
+        };
+
+        var btnClearCache = new Button
+        {
+            Text = "캐시 비우기",
+            Width = 100,
+            Height = 36,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Color.FromArgb(46, 50, 62),
+            ForeColor = Color.Gainsboro
+        };
+        btnClearCache.FlatAppearance.BorderSize = 0;
+        btnClearCache.Click += (_, _) =>
+        {
+            _translationService.ClearCache();
+            SetStatus("번역 캐시를 비웠습니다.");
+        };
+
+        btnPanel.Controls.Add(_btnTranslateNow);
+        btnPanel.Controls.Add(_btnHideOverlay);
+        btnPanel.Controls.Add(btnClearCache);
+        root.Controls.Add(btnPanel, 0, 9);
+        root.SetColumnSpan(btnPanel, 2);
+
+        // 10: 상태바
+        _lblStatus = new Label
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = false,
+            Height = 46,
+            BackColor = Color.FromArgb(18, 20, 26),
+            ForeColor = Color.FromArgb(170, 220, 180),
+            Padding = new Padding(8, 6, 8, 6),
+            TextAlign = ContentAlignment.MiddleLeft
+        };
+        root.Controls.Add(_lblStatus, 0, 10);
+        root.SetColumnSpan(_lblStatus, 2);
+
+        Controls.Add(root);
+    }
+
+    private void InitializeTrayIcon()
+    {
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("설정 창 열기", null, (_, _) => ShowMainWindow());
+        menu.Items.Add("화면 번역 (Alt+T)", null, async (_, _) => await TranslateActiveScreenAsync());
+        menu.Items.Add("오버레이 숨기기 (Alt+C)", null, (_, _) => _overlayForm.HideOverlay());
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("완전 종료", null, (_, _) =>
+        {
+            _allowClose = true;
+            Close();
+        });
+
+        _trayIcon = new NotifyIcon
+        {
+            Icon = SystemIcons.Application,
+            Text = "GameScreenTranslator (Alt+T 번역 / Alt+C 숨기기)",
+            ContextMenuStrip = menu,
+            Visible = true
+        };
+        _trayIcon.DoubleClick += (_, _) => ShowMainWindow();
+    }
+
+    private void ShowMainWindow()
+    {
+        Show();
+        WindowState = FormWindowState.Normal;
+        Activate();
+    }
+
+    private void LoadSettingsIntoControls()
+    {
+        _cboEngine.SelectedIndex = (int)_settings.Engine;
+        _txtDeepLKey.Text = _settings.DeepLApiKey;
+        _txtGeminiKey.Text = _settings.GeminiApiKey;
+        _txtGeminiModel.Text = string.IsNullOrWhiteSpace(_settings.GeminiModel)
+            ? "gemini-2.5-flash"
+            : _settings.GeminiModel;
+
+        if (_cboSourceLang.Items.Count > 0)
+        {
+            var matched = _cboSourceLang.Items
+                .OfType<OcrLanguageOption>()
+                .FirstOrDefault(x => x.LanguageTag.Equals(_settings.SourceLanguageTag, StringComparison.OrdinalIgnoreCase))
+                ?? _cboSourceLang.Items
+                    .OfType<OcrLanguageOption>()
+                    .FirstOrDefault(x => x.LanguageTag.StartsWith("en", StringComparison.OrdinalIgnoreCase))
+                ?? (OcrLanguageOption)_cboSourceLang.Items[0]!;
+
+            _cboSourceLang.SelectedItem = matched;
+        }
+
+        _trkOpacity.Value = Math.Clamp(_settings.OverlayBackgroundAlpha, _trkOpacity.Minimum, _trkOpacity.Maximum);
+        _lblOpacityVal.Text = $"{(int)(_trkOpacity.Value / 255.0 * 100)}%";
+        _numFontScale.Value = Math.Clamp((decimal)_settings.FontScale, _numFontScale.Minimum, _numFontScale.Maximum);
+        _numAutoHide.Value = Math.Clamp(_settings.AutoHideSeconds, (int)_numAutoHide.Minimum, (int)_numAutoHide.Maximum);
+        _txtGlossary.Text = _settings.GlossaryText;
+
+        UpdateApiFieldStates();
+    }
+
+    private void SaveSettingsFromControls()
+    {
+        _settings.Engine = (TranslationEngineType)Math.Max(0, _cboEngine.SelectedIndex);
+        _settings.DeepLApiKey = _txtDeepLKey.Text.Trim();
+        _settings.GeminiApiKey = _txtGeminiKey.Text.Trim();
+        _settings.GeminiModel = string.IsNullOrWhiteSpace(_txtGeminiModel.Text)
+            ? "gemini-2.5-flash"
+            : _txtGeminiModel.Text.Trim();
+
+        if (_cboSourceLang.SelectedItem is OcrLanguageOption langOpt)
+            _settings.SourceLanguageTag = langOpt.LanguageTag;
+
+        _settings.OverlayBackgroundAlpha = _trkOpacity.Value;
+        _settings.FontScale = (float)_numFontScale.Value;
+        _settings.AutoHideSeconds = (int)_numAutoHide.Value;
+        _settings.GlossaryText = _txtGlossary.Text;
+
+        SettingsService.Save(_settings);
+    }
+
+    private void UpdateApiFieldStates()
+    {
+        var engine = (TranslationEngineType)Math.Max(0, _cboEngine.SelectedIndex);
+        _txtDeepLKey.Enabled = engine == TranslationEngineType.DeepL;
+        _txtGeminiKey.Enabled = engine == TranslationEngineType.Gemini;
+        _txtGeminiModel.Enabled = engine == TranslationEngineType.Gemini;
+    }
+
+    private async Task TranslateActiveScreenAsync()
+    {
+        if (_isTranslating)
+            return;
+
+        _isTranslating = true;
+        SaveSettingsFromControls();
+
+        var sw = Stopwatch.StartNew();
+
+        try
+        {
+            // 기존 오버레이가 캡처에 찍히지 않도록 먼저 숨김
+            _overlayForm.HideOverlay();
+            await Task.Delay(35);
+
+            using var capture = ScreenCaptureService.CaptureActiveMonitor();
+            _overlayForm.ShowStatusBanner(capture.MonitorBounds, "화면 글자 인식 및 번역 중...");
+            SetStatus("화면 캡처 완료 — OCR 인식 중...");
+
+            var blocks = await _ocrService.RecognizeBlocksAsync(capture.Image, _settings.SourceLanguageTag);
+            if (blocks.Count == 0)
+            {
+                _overlayForm.ShowStatusBanner(capture.MonitorBounds, "번역할 외국어 텍스트를 찾지 못했습니다. (Alt+C 숨기기)");
+                SetStatus("인식된 외국어 텍스트가 없습니다. OCR 언어 설정을 확인해 주세요.");
+                return;
+            }
+
+            SetStatus($"{blocks.Count}개 영역 인식 완료 — {_settings.Engine} 번역 중...");
+            await _translationService.TranslateBlocksAsync(blocks, _settings);
+
+            sw.Stop();
+            var banner = $"번역 완료 ({blocks.Count}개 영역 · {sw.Elapsed.TotalSeconds:0.0}초)  |  Alt+T 다시 번역  ·  Alt+C 숨기기";
+            _overlayForm.ShowTranslations(
+                capture.MonitorBounds,
+                blocks,
+                _settings.OverlayBackgroundAlpha,
+                _settings.FontScale,
+                banner,
+                _settings.AutoHideSeconds);
+
+            SetStatus($"완료: {blocks.Count}개 영역 번역 ({sw.Elapsed.TotalSeconds:0.0}초, 캐시 {_translationService.CacheCount}건)");
+        }
+        catch (Exception ex)
+        {
+            _overlayForm.HideOverlay();
+            SetStatus($"오류: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            _isTranslating = false;
+        }
+    }
+
+    private void SetStatus(string text, bool isError = false)
+    {
+        if (InvokeRequired)
+        {
+            BeginInvoke(() => SetStatus(text, isError));
+            return;
+        }
+
+        _lblStatus.Text = text;
+        _lblStatus.ForeColor = isError
+            ? Color.FromArgb(255, 130, 130)
+            : Color.FromArgb(170, 225, 185);
+    }
+
+    private static Label MakeLabel(string text) => new()
+    {
+        Text = text,
+        Dock = DockStyle.Fill,
+        TextAlign = ContentAlignment.MiddleLeft,
+        ForeColor = Color.FromArgb(210, 218, 232),
+        Margin = new Padding(0, 4, 8, 4)
+    };
+
+    private static TextBox MakeTextBox(bool isPassword, string placeholder) => new()
+    {
+        Dock = DockStyle.Fill,
+        UseSystemPasswordChar = isPassword,
+        BackColor = Color.FromArgb(36, 39, 49),
+        ForeColor = Color.White,
+        PlaceholderText = placeholder,
+        Margin = new Padding(0, 4, 0, 4)
+    };
+}

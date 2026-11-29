@@ -1,0 +1,43 @@
+namespace GameScreenTranslator.Models;
+
+public enum TranslationEngineType
+{
+    GoogleFree = 0,
+    DeepL = 1,
+    Gemini = 2
+}
+
+public sealed class AppSettings
+{
+    public TranslationEngineType Engine { get; set; } = TranslationEngineType.GoogleFree;
+    public string DeepLApiKey { get; set; } = string.Empty;
+    public string GeminiApiKey { get; set; } = string.Empty;
+    public string GeminiModel { get; set; } = "gemini-2.5-flash";
+    public string SourceLanguageTag { get; set; } = "en-US";
+    public int OverlayBackgroundAlpha { get; set; } = 215;
+    public float FontScale { get; set; } = 1.0f;
+    public int AutoHideSeconds { get; set; } = 0; // 0 = 수동 숨기기 (Alt+C 또는 재번역)
+    public string GlossaryText { get; set; } = string.Empty; // 한 줄에 "원문=번역" 형식
+
+    public Dictionary<string, string> ParseGlossary()
+    {
+        var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(GlossaryText))
+            return dict;
+
+        foreach (var rawLine in GlossaryText.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var line = rawLine.Trim();
+            if (line.StartsWith('#') || !line.Contains('='))
+                continue;
+
+            var idx = line.IndexOf('=');
+            var key = line[..idx].Trim();
+            var value = line[(idx + 1)..].Trim();
+            if (key.Length > 0 && value.Length > 0)
+                dict[key] = value;
+        }
+
+        return dict;
+    }
+}
