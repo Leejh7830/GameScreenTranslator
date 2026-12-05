@@ -10,4 +10,5 @@ public sealed class TextBlockItem
     public float EstimatedFontHeight { get; set; } = 16f;
     public Color? SampledBackground { get; set; }
     public Color? SampledForeground { get; set; }
+    public bool IsComplexBackground { get; set; }
 }

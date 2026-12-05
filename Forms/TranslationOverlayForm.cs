@@ -297,8 +297,12 @@ public sealed class TranslationOverlayForm : Form
                 ? block.SampledForeground.Value
                 : Color.FromArgb(255, 255, 255, 255);
 
-            using var path = CreateRoundedRect(cardRect, 5);
-            using var bgBrush = new SolidBrush(Color.FromArgb(backgroundAlpha, bgBase.R, bgBase.G, bgBase.B));
+            var cardAlpha = (autoMatchColors && block.IsComplexBackground)
+                ? Math.Min(backgroundAlpha, 232)
+                : backgroundAlpha;
+
+            using var path = CreateRoundedRect(cardRect, block.IsComplexBackground ? 7 : 5);
+            using var bgBrush = new SolidBrush(Color.FromArgb(cardAlpha, bgBase.R, bgBase.G, bgBase.B));
             g.FillPath(bgBrush, path);
 
             // 자동 매칭 OFF일 때만 은은한 테두리 표시 (자동 매칭 ON일 땐 테두리 없이 자연스럽게 블렌딩)

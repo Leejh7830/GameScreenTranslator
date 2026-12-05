@@ -38,8 +38,11 @@ public sealed class RapidOcrService : IDisposable
             EnsureInitialized();
 
             using var skBitmap = ConvertToSkBitmap(screenshot);
+            // 고해상도(1080p/QHD/4K) 화면의 작은 UI 글자 누락 방지를 위해 ImgResize를 최대 1600px까지 동적 확대
+            var targetResize = Math.Clamp(Math.Max(screenshot.Width, screenshot.Height), 960, 1600);
             var options = RapidOcrOptions.Default with
             {
+                ImgResize = targetResize,
                 DoAngle = false,
                 MostAngle = false
             };
@@ -186,8 +189,12 @@ public sealed class RapidOcrService : IDisposable
                 if (heightRatio > 1.65)
                     continue;
 
+                // 짧은 메뉴/스탯 항목(1~2단어)은 세로 병합하지 않아 빡빡한 목록이 한 덩어리로 뭉치는 현상 원천 방지
+                if (IsShortUiLabel(last.Text) || IsShortUiLabel(line.Text))
+                    continue;
+
                 var verticalGap = line.Bounds.Top - last.Bounds.Bottom;
-                if (verticalGap < -avgHeight * 0.35 || verticalGap > avgHeight * 0.9)
+                if (verticalGap < -avgHeight * 0.35 || verticalGap > avgHeight * 0.85)
                     continue;
 
                 var clusterLeft = cluster.Min(c => c.Bounds.Left);
@@ -296,6 +303,17 @@ public sealed class RapidOcrService : IDisposable
         }
 
         return merged;
+    }
+
+    private static bool IsShortUiLabel(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return true;
+
+        var trimmed = text.Trim();
+        var words = trimmed.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        bool hasSentencePunctuation = trimmed.EndsWith('.') || trimmed.EndsWith('!') || trimmed.EndsWith('?') || trimmed.Contains(',');
+        return words.Length <= 2 && trimmed.Length <= 18 && !hasSentencePunctuation;
     }
 
     public void Dispose()

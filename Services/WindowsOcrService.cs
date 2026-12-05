@@ -252,8 +252,11 @@ public sealed class WindowsOcrService
                 if (heightRatio > 1.65)
                     continue;
 
+                if (IsShortUiLabel(last.Text) || IsShortUiLabel(line.Text))
+                    continue;
+
                 var verticalGap = line.Bounds.Top - last.Bounds.Bottom;
-                if (verticalGap < -avgHeight * 0.35 || verticalGap > avgHeight * 0.9)
+                if (verticalGap < -avgHeight * 0.35 || verticalGap > avgHeight * 0.85)
                     continue;
 
                 // 가로 겹침 또는 좌측/중앙 정렬 근접도 확인
@@ -310,5 +313,16 @@ public sealed class WindowsOcrService
         }
 
         return result;
+    }
+
+    private static bool IsShortUiLabel(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return true;
+
+        var trimmed = text.Trim();
+        var words = trimmed.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        bool hasSentencePunctuation = trimmed.EndsWith('.') || trimmed.EndsWith('!') || trimmed.EndsWith('?') || trimmed.Contains(',');
+        return words.Length <= 2 && trimmed.Length <= 18 && !hasSentencePunctuation;
     }
 }

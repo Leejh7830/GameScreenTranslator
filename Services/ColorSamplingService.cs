@@ -30,11 +30,21 @@ public static class ColorSamplingService
 
             foreach (var block in blocks)
             {
-                var bg = SampleBorderBackground(buffer, stride, width, height, block.Bounds);
-                var fg = SampleContrastingForeground(buffer, stride, width, height, block.Bounds, bg);
+                var (bg, isComplex) = SampleBorderBackground(buffer, stride, width, height, block.Bounds);
+                block.IsComplexBackground = isComplex;
 
-                block.SampledBackground = bg;
-                block.SampledForeground = EnsureReadableContrast(bg, fg);
+                if (isComplex)
+                {
+                    // 화려한 3D 풍경/텍스처 위 자막은 알록달록한 배경 대신 깔끔한 다크 자막 스타일로 자동 전환
+                    block.SampledBackground = Color.FromArgb(255, 14, 17, 24);
+                    block.SampledForeground = Color.FromArgb(255, 255, 255, 255);
+                }
+                else
+                {
+                    var fg = SampleContrastingForeground(buffer, stride, width, height, block.Bounds, bg);
+                    block.SampledBackground = bg;
+                    block.SampledForeground = EnsureReadableContrast(bg, fg);
+                }
             }
         }
         finally
@@ -43,7 +53,7 @@ public static class ColorSamplingService
         }
     }
 
-    private static Color SampleBorderBackground(byte[] buf, int stride, int imgW, int imgH, Rectangle b)
+    private static (Color Background, bool IsComplex) SampleBorderBackground(byte[] buf, int stride, int imgW, int imgH, Rectangle b)
     {
         // 바운딩 박스 바로 바깥쪽 2~4px 테두리에서 배경색 샘플링
         var rList = new List<byte>(64);
@@ -72,15 +82,31 @@ public static class ColorSamplingService
         }
 
         if (rList.Count == 0)
-            return Color.FromArgb(255, 18, 20, 28);
+            return (Color.FromArgb(255, 18, 20, 28), true);
 
         // 중앙값(Median)을 사용해 UI 테두리나 아이콘 픽셀의 이상치 영향을 제거
-        rList.Sort();
-        gList.Sort();
-        bList.Sort();
-        var mid = rList.Count / 2;
+        var rSorted = new List<byte>(rList);
+        var gSorted = new List<byte>(gList);
+        var bSorted = new List<byte>(bList);
+        rSorted.Sort();
+        gSorted.Sort();
+        bSorted.Sort();
+        var mid = rSorted.Count / 2;
 
-        return Color.FromArgb(255, rList[mid], gList[mid], bList[mid]);
+        byte medR = rSorted[mid];
+        byte medG = gSorted[mid];
+        byte medB = bSorted[mid];
+
+        // 테두리 픽셀들의 중앙값 대비 평균 색상 편차로 단색 UI vs 복잡한 3D 배경 자동 판별
+        double totalDev = 0;
+        for (int i = 0; i < rList.Count; i++)
+        {
+            totalDev += (Math.Abs(rList[i] - medR) + Math.Abs(gList[i] - medG) + Math.Abs(bList[i] - medB)) / 3.0;
+        }
+        var avgDev = totalDev / rList.Count;
+        bool isComplex = avgDev > 26.0;
+
+        return (Color.FromArgb(255, medR, medG, medB), isComplex);
     }
 
     private static Color SampleContrastingForeground(byte[] buf, int stride, int imgW, int imgH, Rectangle b, Color bg)
