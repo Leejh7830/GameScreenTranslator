@@ -14,6 +14,7 @@ public sealed class MainForm : Form
 
     private readonly AppSettings _settings;
     private readonly WindowsOcrService _ocrService = new();
+    private readonly RapidOcrService _rapidOcrService = new();
     private readonly GlossaryPackService _glossaryService = new();
     private readonly CachedTranslationService _translationService = new();
     private readonly TranslationOverlayForm _overlayForm = new();
@@ -44,6 +45,7 @@ public sealed class MainForm : Form
     private TextBox _txtDeepLKey = null!;
     private TextBox _txtGeminiKey = null!;
     private TextBox _txtGeminiModel = null!;
+    private ComboBox _cboOcrEngine = null!;
     private ComboBox _cboSourceLang = null!;
     private ModernToggle _tglOcrBoost = null!;
 
@@ -153,6 +155,7 @@ public sealed class MainForm : Form
         SaveSettingsFromControls();
         _hotkeyManager?.Dispose();
         _overlayForm.Dispose();
+        _rapidOcrService.Dispose();
         _trayIcon?.Dispose();
         _appIcon?.Dispose();
         base.OnFormClosing(e);
@@ -523,19 +526,29 @@ public sealed class MainForm : Form
 
         // 카드 2: OCR 설정
         var cardOcr = MakeCard();
-        var gridOcr = MakeCardGrid(2);
+        var gridOcr = MakeCardGrid(3);
 
-        gridOcr.Controls.Add(MakeFieldLabel("게임 원문 언어", "Windows 내장 오프라인 OCR"), 0, 0);
+        gridOcr.Controls.Add(MakeFieldLabel("OCR 엔진", "도트·게임 폰트는 RapidOCR 추천"), 0, 0);
+        _cboOcrEngine = MakeDarkCombo();
+        _cboOcrEngine.Items.AddRange(new object[]
+        {
+            "RapidOCR (추천 · 도트/게임 폰트 고인식 · 영어)",
+            "Windows 내장 OCR (초고속 · 일본어/중국어 지원)"
+        });
+        _cboOcrEngine.SelectedIndexChanged += (_, _) => SaveSettingsFromControls();
+        gridOcr.Controls.Add(_cboOcrEngine, 1, 0);
+
+        gridOcr.Controls.Add(MakeFieldLabel("게임 원문 언어", "일본어/중국어는 Windows OCR 자동 사용"), 0, 1);
         _cboSourceLang = MakeDarkCombo();
         foreach (var lang in WindowsOcrService.GetAvailableLanguages())
             _cboSourceLang.Items.Add(lang);
         _cboSourceLang.SelectedIndexChanged += (_, _) => SaveSettingsFromControls();
-        gridOcr.Controls.Add(_cboSourceLang, 1, 0);
+        gridOcr.Controls.Add(_cboSourceLang, 1, 1);
 
-        gridOcr.Controls.Add(MakeFieldLabel("OCR 인식률 부스터", "2배 확대 + 대비 강화 (작은 폰트 개선)"), 0, 1);
+        gridOcr.Controls.Add(MakeFieldLabel("OCR 인식률 부스터", "Windows OCR 사용 시 2배 확대 + 대비 강화"), 0, 2);
         _tglOcrBoost = MakeToggle();
         _tglOcrBoost.CheckedChanged += (_, _) => SaveSettingsFromControls();
-        gridOcr.Controls.Add(_tglOcrBoost, 1, 1);
+        gridOcr.Controls.Add(_tglOcrBoost, 1, 2);
 
         cardOcr.Controls.Add(gridOcr);
         stack.Controls.Add(cardOcr);
@@ -970,6 +983,7 @@ public sealed class MainForm : Form
             _cboCaptureMode.SelectedIndex = (int)_settings.CaptureMode;
             _tglAutoHideBanner.Checked = _settings.AutoHideTopBanner;
             _cboEngine.SelectedIndex = (int)_settings.Engine;
+            _cboOcrEngine.SelectedIndex = (int)_settings.OcrEngine;
             _txtDeepLKey.Text = _settings.DeepLApiKey;
             _txtGeminiKey.Text = _settings.GeminiApiKey;
             _txtGeminiModel.Text = string.IsNullOrWhiteSpace(_settings.GeminiModel)
@@ -1019,6 +1033,7 @@ public sealed class MainForm : Form
         _settings.CaptureMode = (CaptureModeType)Math.Max(0, _cboCaptureMode.SelectedIndex);
         _settings.AutoHideTopBanner = _tglAutoHideBanner.Checked;
         _settings.Engine = (TranslationEngineType)Math.Max(0, _cboEngine.SelectedIndex);
+        _settings.OcrEngine = (OcrEngineType)Math.Max(0, _cboOcrEngine.SelectedIndex);
         _settings.DeepLApiKey = _txtDeepLKey.Text.Trim();
         _settings.GeminiApiKey = _txtGeminiKey.Text.Trim();
         _settings.GeminiModel = string.IsNullOrWhiteSpace(_txtGeminiModel.Text)
@@ -1168,12 +1183,18 @@ public sealed class MainForm : Form
                 var targetImage = regionBitmap ?? capture.Image;
 
                 _overlayForm.ShowStatusBanner(capture.MonitorBounds, "화면 글자 인식 및 번역 중...");
-                SetStatus("화면 캡처 완료 · OCR 인식 중...");
+                bool useRapidOcr = _settings.OcrEngine == OcrEngineType.RapidOcr
+                                   && RapidOcrService.SupportsLanguage(_settings.SourceLanguageTag);
+                SetStatus(useRapidOcr
+                    ? "화면 캡처 완료 · RapidOCR 인식 중..."
+                    : "화면 캡처 완료 · Windows OCR 인식 중...");
 
-                var blocks = await _ocrService.RecognizeBlocksAsync(
-                    targetImage,
-                    _settings.SourceLanguageTag,
-                    _settings.EnableOcrBoost);
+                var blocks = useRapidOcr
+                    ? await _rapidOcrService.RecognizeBlocksAsync(targetImage)
+                    : await _ocrService.RecognizeBlocksAsync(
+                        targetImage,
+                        _settings.SourceLanguageTag,
+                        _settings.EnableOcrBoost);
 
                 if (blocks.Count == 0)
                 {

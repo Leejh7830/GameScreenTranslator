@@ -13,10 +13,17 @@ public enum CaptureModeType
     RegionDrag = 1
 }
 
+public enum OcrEngineType
+{
+    RapidOcr = 0,   // 로컬 ONNX PP-OCRv5 (영어/라틴 도트·게임폰트 최강)
+    WindowsOcr = 1  // Windows 내장 OCR (일본어/중국어 포함 다국어)
+}
+
 public sealed class AppSettings
 {
     public TranslationEngineType Engine { get; set; } = TranslationEngineType.GoogleFree;
     public CaptureModeType CaptureMode { get; set; } = CaptureModeType.FullScreen;
+    public OcrEngineType OcrEngine { get; set; } = OcrEngineType.RapidOcr;
     public string DeepLApiKey { get; set; } = string.Empty;
     public string GeminiApiKey { get; set; } = string.Empty;
     public string GeminiModel { get; set; } = "gemini-2.5-flash";

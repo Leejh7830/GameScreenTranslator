@@ -16,4 +16,8 @@
     <EmbeddedResource Include="Assets\app.ico" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="RapidOcrNet" Version="4.2.0" />
+  </ItemGroup>
+
 </Project>
